@@ -6,9 +6,9 @@ await rm(out,{recursive:true,force:true});
 await mkdir(out+'media',{recursive:true});
 const files=async (dir,re)=>(await readdir(dir)).filter(f=>re.test(f)).map(f=>dir+'/'+f);
 for(const path of [...await files('.',/\.html$/), ...await files('css',/\.css$/),
-    ...await files('js',/\.js$/), ...await files('server/admin',/\.(js|html|css)$/),'images/devotion-hero.webp']){
+    ...await files('js',/\.js$/), ...await files('server/admin',/\.(js|html|css)$/),'images/devotion-hero.webp','file_00000000771081f886f7aafe8f94155b-Photoroom.png']){
     await mkdir(out+path.slice(0,path.lastIndexOf('/')),{recursive:true});
-    if(path.endsWith('.webp')) {await copyFile(path,out+path);continue}
+    if(/\.(webp|png)$/.test(path)) {await copyFile(path,out+path);continue}
     let body=(await readFile(path,'utf8')).replaceAll('https://spandan-3d.onrender.com','');
     if(path==='js/site-images.js'){
         body=body.replace(/if \(!photo.*continue;/,"if (!photo?.url || !(photo.url.startsWith('/media/') || photo.url.startsWith('/api/media/'))) continue;");

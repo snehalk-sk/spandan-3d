@@ -1,0 +1,5 @@
+dist/
+generated.mjs
+initial.sql
+.dev.vars*
+.env*

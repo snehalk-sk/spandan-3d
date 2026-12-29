@@ -331,20 +331,53 @@ const productCacheKey = 'spandan-products-v2:' + productRequestPath();
 const transactionalPage = /(?:cart|checkout)\.html$/.test(location.pathname);
 function restoreProducts() {
     if (transactionalPage) return false;
-    try {
-        const saved = JSON.parse(sessionStorage.getItem(productCacheKey));
-        if (!saved || Date.now() - saved.time > 300000 || !Array.isArray(saved.items)) return false;
-        products = saved.items.filter(p => p.active !== false && p.published !== false).map(normalizeProduct);
-        return true;
-    } catch { return false; }
+    const path = productRequestPath();
+    const fullPath = '/api/products?public=1';
+    // A complete shop response can also serve the homepage and individual items.
+    // Never use a partial response as the full catalogue.
+    const candidates = [];
+    for (const key of new Set([productCacheKey, 'spandan-products-v2:' + fullPath])) {
+        try {
+            const saved = JSON.parse(sessionStorage.getItem(key));
+            if (!Number.isFinite(saved?.time) || Date.now() - saved.time > 300000 ||
+                saved.time > Date.now() || !Array.isArray(saved.items)) continue;
+            let items = saved.items.filter(p => p && p.active !== false && p.published !== false);
+            if (key !== productCacheKey && path.includes('&id=')) {
+                const id = new URLSearchParams(location.search).get('id');
+                items = items.filter(p => String(p.id) === id);
+            }
+            if (path.endsWith('&limit=6')) items = items.slice(0, 6);
+            candidates.push({time: saved.time, items: items.map(normalizeProduct)});
+        } catch { /* Storage can be blocked or contain damaged data. */ }
+    }
+    const latest = candidates.sort((a,b) => b.time - a.time)[0];
+    if (!latest?.items.length) return false;
+    products = latest.items;
+    return true;
 }
+
+async function requestProducts() {
+    // Give a waking server a second chance, without an unbounded wait.
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const timeout = attempt === 0 ? 12000 : 22000;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeout);
+        try {
+            const response = await fetch(API_URL + productRequestPath(), {signal: controller.signal});
+            if (response.ok) return await response.json();
+            if (response.status < 500 || attempt === 1) {
+                throw new Error('Catalogue returned HTTP ' + response.status);
+            }
+        } catch (error) {
+            if (attempt === 1 || !['AbortError', 'TypeError'].includes(error.name)) throw error;
+        } finally { clearTimeout(timer); }
+        await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+}
+
 async function loadProductsFromBackend() {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 70000);
     try {
-        const response = await fetch(API_URL + productRequestPath(), {signal: controller.signal});
-        if (!response.ok) throw new Error('Could not load products');
-        const data = await response.json();
+        const data = await requestProducts();
         if (!Array.isArray(data)) throw new Error('Invalid product response');
         products = data.filter(p => p.active !== false && p.published !== false).map(normalizeProduct);
         cartCatalogReady = productRequestPath() === '/api/products?public=1';
@@ -354,7 +387,7 @@ async function loadProductsFromBackend() {
     } catch (error) {
         console.warn('Products unavailable', error);
         return false;
-    } finally { clearTimeout(timer); }
+    }
 }
 
 // =====================================================
@@ -2969,12 +3002,27 @@ async function startWebsite() {
     status.setAttribute('role', 'status');
     status.className = 'load-status';
     status.textContent = cached ? 'Checking product updates…' : 'Loading products…';
-    (document.querySelector('main') || document.body).prepend(status);
+    const target = document.querySelector('#shopProducts, [data-product-list], #productDetail');
+    if (target) target.before(status);
+    else (document.querySelector('main') || document.body).prepend(status);
+
+    function showContact(message) {
+        status.textContent = message + ' ';
+        const contact = document.createElement('a');
+        contact.href = 'https://wa.me/917218571462?text=Hi%20Spandan%2C%20could%20you%20share%20the%20latest%20catalogue%20and%20prices%3F';
+        contact.textContent = 'Ask on WhatsApp';
+        contact.style.textDecoration = 'underline';
+        status.append(contact);
+    }
     let interacted = false;
     const markInteraction = () => { interacted = true; };
     document.addEventListener('input', markInteraction, {once: true});
     document.addEventListener('click', markInteraction, {once: true});
-    const slow = setTimeout(() => { status.textContent = 'The store server is taking longer to respond. Please wait…'; }, 8000);
+    const slow = setTimeout(() => {
+        showContact(cached ? 'Showing recent products while we check availability.' :
+            transactionalPage ? 'Checking your cart is taking longer than usual.' :
+            'Still loading products. Want prices or photos now?');
+    }, 3000);
     const loaded = await loadProductsFromBackend();
     clearTimeout(slow);
     document.removeEventListener('input', markInteraction);
@@ -2985,7 +3033,9 @@ async function startWebsite() {
     } else {
         const cartHolder = transactionalPage && document.querySelector('#cartPageItems, #checkoutItems');
         if (cartHolder) cartHolder.innerHTML = '<p>Your saved cart could not be checked. Please retry. Your items have not been removed.</p>';
-        status.textContent = cached ? 'Showing recently loaded products. ' : 'Could not load products. ';
+        showContact(cached ? 'Showing recent products. Please confirm prices and availability.' :
+            transactionalPage ? 'Live prices are unavailable. Your cart is saved.' :
+            'The catalogue is temporarily unavailable. Get photos and prices directly.');
         const retry = document.createElement('button');
         retry.type = 'button'; retry.textContent = 'Retry';
         retry.addEventListener('click', () => { status.remove(); startWebsite(); });
@@ -2993,4 +3043,3 @@ async function startWebsite() {
     }
 }
 startWebsite();
-

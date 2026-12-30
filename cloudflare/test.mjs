@@ -128,3 +128,16 @@ test('Telegram form checks password even when a browser cached Basic credentials
     assert.equal(n,1);
     assert.equal((await worker.fetch(new Request(origin+'/admin'),config)).status,401);
 });
+
+test('Telegram setup identifies missing secrets separately after login',async()=>{
+    const headers={Origin:origin,Authorization:'Basic '+btoa('admin:'+env.ADMIN_PASSWORD)};
+    for(const [settings,expected,absent] of [
+        [{telegram:'123:dummy'},'Chat ID missing','Bot token missing'],
+        [{TELEGRAM_CHAT_ID:'456'},'Bot token missing','Chat ID missing']
+    ]){
+        const result=await worker.fetch(new Request(origin+'/api/telegram-test',{method:'POST',headers}),{...env,...settings});
+        const html=await result.text();
+        assert.ok(html.includes(expected)&&!html.includes(absent));
+        assert.doesNotMatch(html,/123:dummy|456/);
+    }
+});

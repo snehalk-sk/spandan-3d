@@ -36,8 +36,19 @@ function clean(value){
     check(typeof value==='string'&&value.length<=500&&!/[<>\x00-\x1f]/.test(value),'Please check your contact details');
     return value.trim();
 }
+// Never send an unexpected value in the public checkout key field.
+function razorpayConfig(env) {
+    const key = typeof env.RAZORPAY_KEY_ID === 'string' ? env.RAZORPAY_KEY_ID.trim() : '';
+    const secret = typeof env.RAZORPAY_KEY_SECRET === 'string' ? env.RAZORPAY_KEY_SECRET.trim() : '';
+    const issues = [];
+    if (!key) issues.push('missing_key_id');
+    else if (!/^rzp_(test|live)_[a-zA-Z0-9]+$/.test(key)) issues.push('invalid_key_id');
+    if (!secret) issues.push('missing_key_secret');
+    else if (/^rzp_(test|live)_/.test(secret) || /\s/.test(secret)) issues.push('invalid_key_secret');
+    return {key,secret,issues};
+}
 async function submit(req,db,env){
-    check(env.RAZORPAY_KEY_ID&&env.RAZORPAY_KEY_SECRET,'Online payment is not enabled. Please contact the store.',503);
+    check(!razorpayConfig(env).issues.length,'Online payment is not enabled. Please contact the store.',503);
     const input=await payload(req),customer={};
     for(const key of ['firstName','lastName','phone','email','address','city','pinCode','state','country']){
         customer[key]=clean(String(input.customer?.[key]??'').replace(/[\r\n]/g,' '));
@@ -72,8 +83,10 @@ async function submit(req,db,env){
     return json({success:true,order:{id,orderNumber}});
 }
 async function payment(req,db,env,action){
-    const key=env.RAZORPAY_KEY_ID,secret=env.RAZORPAY_KEY_SECRET;
-    check(key&&secret,'Payments unavailable',503);
+    const {key,secret,issues}=razorpayConfig(env);
+    if(issues.length) {
+        return json({success:false,message:'Payments unavailable',...(action==='config'?{issues}:{})},503);
+    }
     if(action==='config')return json({success:true,keyId:key});
     check(req.method==='POST');
     const data=await payload(req),id=data.orderId||data.spandanOrderId;

@@ -15,7 +15,7 @@ const DB={prepare(sql){
         first(){return stmt.get(...this.params)},all(){return {results:stmt.all(...this.params)}},
         run(){const r=stmt.run(...this.params);return {meta:{changes:r.changes,last_row_id:r.lastInsertRowid}}}};
 },batch(stmts){return stmts.map(s=>s.run())}};
-const env={DB,ADMIN_PASSWORD:crypto.randomUUID(),RAZORPAY_KEY_ID:'test',RAZORPAY_KEY_SECRET:crypto.randomUUID()};
+const env={DB,ADMIN_PASSWORD:crypto.randomUUID(),RAZORPAY_KEY_ID:'rzp_test_dummy123',RAZORPAY_KEY_SECRET:crypto.randomUUID()};
 const origin='https://store.example';
 async function call(path,body,admin=false,method=body?'POST':'GET'){
     const headers={Origin:origin};
@@ -56,4 +56,22 @@ test('only a matching captured payment updates stock, once',async t=>{
     proof.razorpay_signature=createHmac('sha256',env.RAZORPAY_KEY_SECRET).update('order_xyz|pay_abc').digest('hex');
     for(let i=0;i<2;i++)assert.equal((await (await call('razorpay/verify',proof)).json()).verified,true);
     assert.equal((await (await call('products?public=1')).json())[0].stock,product.stock-1);
+});
+
+test('configuration checks identify missing settings without returning credentials',async()=>{
+    const config=(key,secret)=>worker.fetch(new Request(origin+'/api/razorpay/config'),{
+        ...env,RAZORPAY_KEY_ID:key,RAZORPAY_KEY_SECRET:secret});
+    const key=env.RAZORPAY_KEY_ID, secret=env.RAZORPAY_KEY_SECRET;
+    for(const [id,value,issues] of [
+        [undefined,undefined,['missing_key_id','missing_key_secret']],
+        [' ',secret,['missing_key_id']],
+        [key,' ',['missing_key_secret']],
+        [secret,key,['invalid_key_id','invalid_key_secret']],
+        [key,key,['invalid_key_secret']]
+    ]){
+        const response=await config(id,value);
+        assert.equal(response.status,503);
+        assert.deepEqual(await response.json(),{success:false,message:'Payments unavailable',issues});
+    }
+    assert.deepEqual(await (await config(' '+key+' ',secret+'\n')).json(),{success:true,keyId:key});
 });

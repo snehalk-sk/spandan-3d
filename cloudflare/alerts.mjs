@@ -1,8 +1,10 @@
 export async function notify(env,order){
     const lines=order.items.map(i=>i.quantity+' × '+String(i.name).slice(0,90));
-    return sendTelegram(env,['Spandan | Paid ₹'+order.total,order.orderNumber,...lines].join('\n'));
+    const button={text:'View order and delivery details',
+        url:'https://spandan-3d.snehakhodade2005.workers.dev/server/admin/dashboard.html?order='+encodeURIComponent(order.orderNumber)};
+    return sendTelegram(env,['Spandan | Paid ₹'+order.total,order.orderNumber,...lines].join('\n'),{inline_keyboard:[[button]]});
 }
-export async function sendTelegram(env,text){
+export async function sendTelegram(env,text,reply_markup){
     const token=botToken(env), chat_id=env.TELEGRAM_CHAT_ID?.trim();
     if(!token||!chat_id)return;
     if(!/^\d+:[\w-]+$/.test(token)||!/^\d+$/.test(chat_id)){
@@ -13,7 +15,7 @@ export async function sendTelegram(env,text){
             const response=await telegramFetch('https://api.telegram.org/bot'+token+'/sendMessage',4500,{
                 method:'POST',redirect:'manual',
                 headers:{'Content-Type':'application/json'},
-                body:JSON.stringify({chat_id,text,protect_content:true})
+                body:JSON.stringify({chat_id,text,protect_content:true,reply_markup})
             });
             if(response.ok&&(await response.json()).ok)return true;
             if(response.status<500&&response.status!==429)break;

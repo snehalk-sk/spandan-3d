@@ -518,11 +518,16 @@ function createOrderRow(order) {
             <td>
 
                 <div class="customer-name">
-                    ${customerName}
+                    ${escapeHTML(customerName)}
                 </div>
 
                 <div class="small-text">
-                    ${order.customer?.phone || ""}
+                    ${escapeHTML(order.customer?.phone || "")}
+                </div>
+                <div class="small-text" style="white-space:normal;min-width:160px">
+                    ${API_URL === "" ? [order.customer?.email, order.customer?.address, order.customer?.city,
+                        order.customer?.state, order.customer?.pinCode, order.customer?.country]
+                        .filter(Boolean).map(escapeHTML).join("<br>") : ""}
                 </div>
 
             </td>
@@ -5924,5 +5929,11 @@ async function loadDashboardProductCount() {
     } catch (error) { console.warn('Could not load product count', error); }
 }
 resetProductMedia();
-loadPageData(document.querySelector('.active-page')?.id.replace(/Page$/, '') || 'dashboard');
+const requestedOrder = API_URL === "" && new URLSearchParams(location.search).get('order');
+if (API_URL === "" && /^SP-[a-f0-9-]{18}$/i.test(requestedOrder || '')) {
+    document.getElementById('orderSearch').value = requestedOrder;
+    openPage('orders');
+} else {
+    loadPageData(document.querySelector('.active-page')?.id.replace(/Page$/, '') || 'dashboard');
+}
 loadSettings();

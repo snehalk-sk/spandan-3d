@@ -96,6 +96,10 @@ test('signed payment webhook alerts once, without customer data',async t=>{
     for(let i=0;i<2;i++)assert.equal((await hook(49900)).status,200);
     assert.equal(sent.length,1);
     assert.equal(sent[0].chat_id,'456');
+    const link=new URL(sent[0].reply_markup.inline_keyboard[0][0].url);
+    assert.equal(link.pathname,'/server/admin/dashboard.html');
+    assert.equal(link.searchParams.get('order'),JSON.parse(raw.prepare('SELECT doc FROM orders WHERE id=?').get(id).doc).orderNumber);
+    assert.equal((await worker.fetch(new Request(link),env)).status,401);
     assert.match(sent[0].text,/₹499/);
     assert.doesNotMatch(sent[0].text,/0000000000|Pune|411001/);
 });

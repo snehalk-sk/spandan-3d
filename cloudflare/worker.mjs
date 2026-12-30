@@ -1,4 +1,4 @@
-import {notify,sendTelegram} from './alerts.mjs';
+import {notify,sendTelegram,botToken} from './alerts.mjs';
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 function check(ok,message='Invalid request',status=400){
     if(!ok) throw Object.assign(new Error(message),{status});
@@ -176,7 +176,7 @@ async function route(req,env,ctx){
                    !await isAdmin({headers:new Headers({Authorization:'Basic '+btoa('admin:'+password)})},env))
                     return page('<p>Password did not match. Check the deployed ADMIN_PASSWORD.</p>'+form,403);
             }else if(!admin)return new Response('Admin sign-in required',{status:401});
-            if(!env.TELEGRAM_BOT_TOKEN||!env.TELEGRAM_CHAT_ID)return page('Check TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Cloudflare Production.');
+            if(!botToken(env)||!env.TELEGRAM_CHAT_ID)return page('Check TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Cloudflare Production.');
             const sent=await sendTelegram(env,'Spandan test alert. Your Telegram connection works. No order was placed.');
             return page(sent?'Telegram accepted the test. Check your bot chat.':'Delivery unconfirmed. Send /start to your bot and check both Telegram settings.');
         }

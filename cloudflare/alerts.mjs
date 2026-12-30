@@ -3,7 +3,7 @@ export async function notify(env,order){
     return sendTelegram(env,['Spandan | Paid ₹'+order.total,order.orderNumber,...lines].join('\n'));
 }
 export async function sendTelegram(env,text){
-    const token=env.TELEGRAM_BOT_TOKEN?.trim(), chat_id=env.TELEGRAM_CHAT_ID?.trim();
+    const token=botToken(env), chat_id=env.TELEGRAM_CHAT_ID?.trim();
     if(!token||!chat_id)return;
     if(!/^\d+:[\w-]+$/.test(token)||!/^\d+$/.test(chat_id)){
         console.error('Check Telegram settings');return;
@@ -22,3 +22,4 @@ export async function sendTelegram(env,text){
     }
     console.error('Telegram delivery unconfirmed');
 }
+export const botToken=env=>env.TELEGRAM_BOT_TOKEN?.trim() || env.telegram?.trim();

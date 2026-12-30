@@ -119,7 +119,7 @@ test('Telegram form checks password even when a browser cached Basic credentials
     let n=0;
     t.mock.method(globalThis,'fetch',async()=>{n++;return Response.json({ok:true})});
     const url=origin+'/api/telegram-test';
-    const config={...env,TELEGRAM_BOT_TOKEN:'123:dummy',TELEGRAM_CHAT_ID:'456'};
+    const config={...env,telegram:'123:dummy',TELEGRAM_CHAT_ID:'456'};
     const post=password=>worker.fetch(new Request(url,{method:'POST',headers:{Origin:origin,Authorization:'Basic '+btoa('admin:'+env.ADMIN_PASSWORD)},body:new URLSearchParams({password})}),config);
     assert.equal((await worker.fetch(new Request(url),{...config,ADMIN_PASSWORD:'short'})).status,503);
     assert.equal((await post('incorrect-password')).status,403);

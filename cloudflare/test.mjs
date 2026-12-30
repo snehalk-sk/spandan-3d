@@ -99,3 +99,18 @@ test('signed payment webhook alerts once, without customer data',async t=>{
     assert.match(sent[0].text,/₹499/);
     assert.doesNotMatch(sent[0].text,/0000000000|Pune|411001/);
 });
+
+test('Telegram test requires admin and explicit same-origin POST',async t=>{
+    let n=0;
+    t.mock.method(globalThis,'fetch',async()=>{n++;return Response.json({ok:true})});
+    const url=origin+'/api/telegram-test';
+    const config={...env,TELEGRAM_BOT_TOKEN:'123:dummy',TELEGRAM_CHAT_ID:'456'};
+    const headers={Authorization:'Basic '+btoa('admin:'+env.ADMIN_PASSWORD)};
+    assert.equal((await call('telegram-test',{})).status,401);
+    assert.equal((await worker.fetch(new Request(url,{headers}),config)).status,200);
+    assert.equal((await worker.fetch(new Request(url,{method:'POST',headers}),config)).status,403);
+    assert.equal(n,0);
+    const result=await worker.fetch(new Request(url,{method:'POST',headers:{...headers,Origin:origin}}),config);
+    assert.match(await result.text(),/Telegram accepted/);
+    assert.equal(n,1);
+});

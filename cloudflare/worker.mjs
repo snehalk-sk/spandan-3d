@@ -1,4 +1,4 @@
-import {notify} from './alerts.mjs';
+import {notify,sendTelegram} from './alerts.mjs';
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 function check(ok,message='Invalid request',status=400){
     if(!ok) throw Object.assign(new Error(message),{status});
@@ -157,8 +157,16 @@ async function route(req,env,ctx){
     if(path==='/')return env.ASSETS.fetch(new Request(new URL('/index.html',url),req));
     const [,,resource,id,action]=path.split('/');
     const admin=await isAdmin(req,env);
-    if(path==='/admin'||path.startsWith('/server/admin/')){
+    if(path==='/api/telegram-test'||path==='/admin'||path.startsWith('/server/admin/')){
         if(!admin)return new Response('Admin sign-in required',{status:401,headers:{'WWW-Authenticate':'Basic realm="Spandan"','Cache-Control':'no-store'}});
+        if(path==='/api/telegram-test'){
+            const page=body=>new Response('<!doctype html><meta name="viewport" content="width=device-width"><title>Spandan alerts</title><h2>Spandan · Telegram</h2>'+body,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; form-action 'self'"}});
+            if(get)return page('<form method="post"><button>Send test alert</button></form><p>No payment or order will be created.</p>');
+            check(method==='POST');
+            if(!env.TELEGRAM_BOT_TOKEN||!env.TELEGRAM_CHAT_ID)return page('Check TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Cloudflare Production.');
+            const sent=await sendTelegram(env,'Spandan test alert. Your Telegram connection works. No order was placed.');
+            return page(sent?'Telegram accepted the test. Check your bot chat.':'Delivery unconfirmed. Send /start to your bot and check both Telegram settings.');
+        }
         if(path==='/admin')return Response.redirect(new URL('/server/admin/dashboard.html',url),302);
         return env.ASSETS.fetch(req);
     }

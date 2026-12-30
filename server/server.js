@@ -52,10 +52,18 @@ if (
 
 app.use(
     cors({
-        origin: "*"
+        origin: ["https://spandann.store","https://www.spandann.store","https://spandan-3d.onrender.com"]
     })
 );
 
+
+app.use(require('./access'));
+app.get('/admin',(req,res)=>{
+    const number=String(req.query.order||'');
+    res.redirect('/server/admin/dashboard.html'+(/^SP-[a-f0-9-]{18}$/.test(number)?'?order='+number:''));
+});
+app.use('/server/admin',express.static(path.join(__dirname,'admin'),{cacheControl:false}));
+app.get('/js/usability.js',(req,res)=>res.sendFile(path.join(__dirname,'../js/usability.js')));
 
 app.use(
     express.json({
@@ -74,6 +82,8 @@ app.use(
 // =====================================================
 // PATHS
 // =====================================================
+
+registerRazorpayRoutes(app, supabase);
 
 const ordersFile =
     path.join(
@@ -2419,7 +2429,7 @@ async function getNextOrderNumber() {
 
 
                 if (
-                    Number.isFinite(
+                    !String(order.order_number).startsWith("SP-") && Number.isFinite(
                         number
                     ) &&
                     number > highest
@@ -2448,6 +2458,7 @@ async function getNextOrderNumber() {
 
 app.post(
     "/api/orders",
+    (req,res,next)=>req.storeAdmin && req.get("Origin")==="https://spandan-3d.onrender.com" ? next() : res.sendStatus(403),
     async (
         req,
         res
@@ -2943,6 +2954,12 @@ app.patch(
 
 app.patch(
     "/api/orders/:id/payment",
+    async (req,res,next)=>{
+        const {data,error}=await supabase.from("orders").select("payment_method").eq("id",req.params.id).single();
+        if(error||!data)return res.sendStatus(404);
+        if(data.payment_method==="Razorpay")return res.status(409).json({message:"Razorpay payments are verified automatically."});
+        next();
+    },
     async (
         req,
         res
@@ -4412,7 +4429,7 @@ app.delete(
 
 
 require("./site-images")(app, supabase);
-registerRazorpayRoutes(app, supabase);
+
 
 // =====================================================
 // ERROR HANDLER

@@ -215,6 +215,7 @@
         handler: async function (response) {
           button.textContent = "Verifying payment...";
 
+          try {
           const verifyResponse = await fetch(
             `${API_URL}/api/razorpay/verify`,
             {
@@ -260,29 +261,15 @@
           setTimeout(() => {
             window.location.href = "index.html";
           }, 2500);
+          } catch {
+            showStatus("Payment confirmation pending for "+spandanOrder.orderNumber+". Please do not pay again. Contact Spandan with this order number.", "error");
+            button.textContent="Confirmation pending";
+            button.disabled=true;
+          }
         },
 
         modal: {
           ondismiss: async function () {
-            try {
-              if (spandanOrder?.id) {
-                await fetch(
-                  `${API_URL}/api/orders/${spandanOrder.id}/status`,
-                  {
-                    method: "PATCH",
-                    headers: {
-                      "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({
-                      orderStatus: "Cancelled"
-                    })
-                  }
-                );
-              }
-            } catch (error) {
-              console.error("Could not cancel order:", error);
-            }
-
             button.disabled = false;
             button.textContent = originalText;
 
@@ -297,39 +284,6 @@
       const razorpay = new Razorpay(options);
 
       razorpay.on("payment.failed", async function () {
-        try {
-          if (spandanOrder?.id) {
-            await Promise.all([
-              fetch(
-                `${API_URL}/api/orders/${spandanOrder.id}/payment`,
-                {
-                  method: "PATCH",
-                  headers: {
-                    "Content-Type": "application/json"
-                  },
-                  body: JSON.stringify({
-                    paymentStatus: "Failed"
-                  })
-                }
-              ),
-              fetch(
-                `${API_URL}/api/orders/${spandanOrder.id}/status`,
-                {
-                  method: "PATCH",
-                  headers: {
-                    "Content-Type": "application/json"
-                  },
-                  body: JSON.stringify({
-                    orderStatus: "Cancelled"
-                  })
-                }
-              )
-            ]);
-          }
-        } catch (error) {
-          console.error("Could not mark failed payment:", error);
-        }
-
         showStatus(
           "Payment failed. Your order was not confirmed.",
           "error"

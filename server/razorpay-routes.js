@@ -1,249 +1,175 @@
-const Razorpay = require("razorpay");
-const crypto = require("crypto");
-
-module.exports = function registerRazorpayRoutes(app, supabase) {
-    const keyId = process.env.RAZORPAY_KEY_ID;
-    const keySecret = process.env.RAZORPAY_KEY_SECRET;
-
-    const razorpay =
-        keyId && keySecret
-            ? new Razorpay({
-                key_id: keyId,
-                key_secret: keySecret
-            })
-            : null;
-
-    app.get("/api/razorpay/config", (req, res) => {
-        if (!keyId) {
-            return res.status(500).json({
-                success: false,
-                message: "Razorpay is not configured"
-            });
-        }
-
-        res.json({
-            success: true,
-            keyId
+const {createHmac,timingSafeEqual,randomUUID}=require('node:crypto');
+const fail=(message,status=400)=>{throw Object.assign(new Error(message),{storeStatus:status})};
+function priceItems(items,products,total){
+    const count=new Map();
+    const lines=items.map(item=>{
+        const p=products.find(p=>String(p.id)===String(item.id));
+        const qty=item.quantity;
+        if(!p||p.published===false||!Number.isSafeInteger(qty)||qty<1||qty>99)fail('Check your cart');
+        count.set(p.id,(count.get(p.id)||0)+qty);
+        if(count.get(p.id)>Number(p.stock||0))fail('Insufficient stock',409);
+        const colors=(p.colors||[]).map(v=>{
+            try{return String(JSON.parse(v)?.name||v).trim()}catch{return v.trim()}
+        }).filter(Boolean);
+        const color=item.color||'';
+        if(colors.length?!colors.includes(color):color!=='')fail('Select an available colour');
+        const price=Math.round(Number(p.price)*100);
+        if(!Number.isSafeInteger(price)||price<1)fail('Invalid product price');
+        return {id:p.id,name:p.name,quantity:qty,color,price:price/100,subtotal:price*qty/100};
+    });
+    const amount=lines.reduce((sum,i)=>sum+Math.round(i.subtotal*100),0);
+    if(!Number.isSafeInteger(amount)||amount<=0||amount!==Math.round(Number(total)*100))fail('Please refresh your cart',409);
+    return lines;
+}
+const validPayment=(row,p)=>p?.status==='captured'&&p.captured===true&&p.currency==='INR'&&
+    p.order_id===row.gateway_order_id&&!!row.gateway_order_id&&p.amount===Math.round(Number(row.total)*100)&&/^pay_[a-zA-Z0-9]+$/.test(p.id);
+function validProof(row,pid,signature,secret){
+    if(!row.gateway_order_id||!/^pay_[a-zA-Z0-9]+$/.test(pid)||!/^[a-f0-9]{64}$/i.test(signature))return false;
+    const expected=createHmac('sha256',secret).update(row.gateway_order_id+'|'+pid).digest();
+    return timingSafeEqual(expected,Buffer.from(signature,'hex'));
+}
+async function result(query){
+    const {error,data}=await query;
+    if(error)throw Error('Database operation failed');
+    return data;
+}
+async function alertOwner(db,row){
+    const token=process.env.TELEGRAM_BOT_TOKEN?.trim(),chat_id=process.env.TELEGRAM_CHAT_ID?.trim();
+    if(!token||!/^\d+:[\w-]+$/.test(token)||!/^\d+$/.test(chat_id||''))return;
+    const claimed=await result(db.from('orders').update({alert_claimed_at:new Date().toISOString()})
+        .eq('id',row.id).is('alert_claimed_at',null).not('captured_payment_id','is',null).select('id').maybeSingle());
+    if(!claimed)return;
+    const text=['Spandan | Paid ₹'+row.total,row.order_number,...row.items.map(i=>i.quantity+' × '+String(i.name).slice(0,90))].join('\n');
+    const url='https://spandan-3d.onrender.com/admin?order='+encodeURIComponent(row.order_number);
+    const response=await fetch('https://api.telegram.org/bot'+token+'/sendMessage',{
+        method:'POST',redirect:'manual',signal:AbortSignal.timeout(8000),headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({chat_id,text,protect_content:true,reply_markup:{inline_keyboard:[[{text:'View order and delivery details',url}]]}})
+    });
+    if(response.ok&&(await response.json()).ok){
+        await result(db.from('orders').update({alert_sent_at:new Date().toISOString()}).eq('id',row.id));
+    }else{
+        await result(db.from('orders').update({alert_claimed_at:null}).eq('id',row.id));
+    }
+}
+async function confirm(db,row,p){
+    if(!validPayment(row,p))fail('Payment has not been confirmed yet. Please do not pay again.',409);
+    if(row.captured_payment_id===p.id)return;
+    const updated=await result(db.from('orders').update({payment_status:'Paid',order_status:'Confirmed',
+        captured_payment_id:p.id,updated_at:new Date().toISOString()}).eq('id',row.id)
+        .eq('gateway_order_id',p.order_id).is('captured_payment_id',null).select('id').maybeSingle());
+    if(!updated){
+        const latest=await result(db.from('orders').select('captured_payment_id').eq('id',row.id).single());
+        if(latest.captured_payment_id!==p.id)fail('Payment conflict',409);
+        return;
+    }
+    alertOwner(db,row).catch(()=>console.error('Telegram delivery unconfirmed'));
+}
+function register(app,db){
+    const keyId=process.env.RAZORPAY_KEY_ID?.trim(),secret=process.env.RAZORPAY_KEY_SECRET?.trim();
+    const ready=/^rzp_(live|test)_[a-zA-Z0-9]+$/.test(keyId||'')&&!!secret;
+    async function api(path,body){
+        const response=await fetch('https://api.razorpay.com/v1/'+path,{
+            method:body?'POST':'GET',redirect:'manual',signal:AbortSignal.timeout(12000),
+            headers:{'Content-Type':'application/json',Authorization:'Basic '+Buffer.from(keyId+':'+secret).toString('base64')},
+            body:body?JSON.stringify(body):undefined});
+        if(!response.ok)fail('Payment provider unavailable',502);
+        return response.json();
+    }
+    function post(path,handler){
+        app.post(path,async(req,res,next)=>{
+            try{
+                if(!req.is('application/json'))fail('JSON required');
+                if(!ready||!db)fail('Checkout unavailable',503);
+                await handler(req,res,next);
+            }catch(e){
+                res.status(e.storeStatus||503).json({success:false,message:e.storeStatus?e.message:'Could not confirm this request. Please contact the store.'});
+            }
         });
+    }
+    app.get('/telegram-test',(req,res)=>{
+        res.type('html').send('<meta name="viewport" content="width=device-width"><h2>Spandan · Render</h2><form method="post"><button>Send private Telegram test</button></form><p>No order or payment will be created.</p>');
     });
-
-    app.post("/api/razorpay/create-order", async (req, res) => {
-        try {
-            if (!razorpay) {
-                return res.status(500).json({
-                    success: false,
-                    message: "Razorpay is not configured"
-                });
-            }
-
-            const amount = Number(req.body.amount);
-
-            if (!amount || amount <= 0) {
-                return res.status(400).json({
-                    success: false,
-                    message: "Invalid payment amount"
-                });
-            }
-
-            const order = await razorpay.orders.create({
-                amount: Math.round(amount * 100),
-                currency: "INR",
-                receipt: String(
-                    req.body.receipt || ("spandan_" + Date.now())
-                ).slice(0, 40)
+    app.post('/telegram-test',async(req,res)=>{
+        const token=process.env.TELEGRAM_BOT_TOKEN?.trim(), chat_id=process.env.TELEGRAM_CHAT_ID?.trim();
+        res.type('text');
+        if(!/^\d+:[\w-]+$/.test(token||'')||!/^\d+$/.test(chat_id||''))return res.send('Check Render Telegram settings.');
+        try{
+            const response=await fetch('https://api.telegram.org/bot'+token+'/sendMessage',{
+                method:'POST',redirect:'manual',signal:AbortSignal.timeout(8000),headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({chat_id,text:'Spandan store on Render · Test only. No order placed.',protect_content:true})
             });
-
-            res.json({
-                success: true,
-                order
-            });
-        } catch (error) {
-            console.error("Razorpay order error:", error);
-
-            res.status(500).json({
-                success: false,
-                message: error.message || "Could not create Razorpay order"
-            });
-        }
+            res.send(response.ok&&(await response.json()).ok?'Telegram accepted the test. Check your chat.':'Telegram rejected this test. Check the token and personal chat ID in Render.');
+        }catch{res.send('Could not confirm delivery. Check your chat.')}
     });
-
-
-    app.post("/api/razorpay/sync-payment", async (req, res) => {
-        try {
-            if (!razorpay) {
-                return res.status(500).json({
-                    success: false,
-                    message: "Razorpay is not configured"
-                });
-            }
-
-            const {
-                razorpayPaymentId,
-                spandanOrderId
-            } = req.body;
-
-            if (!razorpayPaymentId || !spandanOrderId) {
-                return res.status(400).json({
-                    success: false,
-                    message: "Payment ID and Spandan order ID are required"
-                });
-            }
-
-            const payment = await razorpay.payments.fetch(
-                razorpayPaymentId
-            );
-
-            if (!payment) {
-                return res.status(404).json({
-                    success: false,
-                    message: "Razorpay payment not found"
-                });
-            }
-
-            if (
-                payment.status !== "captured" &&
-                payment.status !== "authorized"
-            ) {
-                return res.status(400).json({
-                    success: false,
-                    message: "Payment is not successful",
-                    paymentStatus: payment.status
-                });
-            }
-
-            const { data, error } = await supabase
-                .from("orders")
-                .update({
-                    payment_status: "Paid",
-                    order_status: "Confirmed",
-                    updated_at: new Date().toISOString()
-                })
-                .eq("id", spandanOrderId)
-                .select()
-                .maybeSingle();
-
-            if (error) {
-                console.error(
-                    "Sync payment update error:",
-                    error
-                );
-
-                return res.status(500).json({
-                    success: false,
-                    message: "Could not update order"
-                });
-            }
-
-            if (!data) {
-                return res.status(404).json({
-                    success: false,
-                    message: "Spandan order not found"
-                });
-            }
-
-            res.json({
-                success: true,
-                synced: true,
-                razorpayStatus: payment.status,
-                order: data
-            });
-
-        } catch (error) {
-            console.error(
-                "Sync payment error:",
-                error
-            );
-
-            res.status(500).json({
-                success: false,
-                message:
-                    error.message ||
-                    "Could not sync payment"
-            });
-        }
+    app.get('/api/razorpay/config',(req,res)=>ready?res.json({success:true,keyId}):res.status(503).json({success:false}));
+    post('/api/orders',async(req,res,next)=>{
+        const {customer,items,total}=req.body;
+        if(req.storeAdmin&&req.get('Origin')==='https://spandan-3d.onrender.com'&&req.body.customPrintId)return next();
+        if(!customer||!Array.isArray(items)||!items.length||items.length>30)fail('Check customer and cart details');
+        const field=(key,required=false)=>{
+            const v=String(customer[key]??'').replace(/[\r\n]+/g,' ').trim();
+            if((required&&!v)||v.length>500||/[<>\x00-\x1f]/.test(v))fail('Check delivery information');
+            return v;
+        };
+        const ids=items.map(i=>Number(i?.id));
+        if(!ids.every(i=>Number.isSafeInteger(i)&&i>0))fail('Check products');
+        const products=await result(db.from('products').select('id,name,price,stock,colors,published').in('id',ids));
+        const lines=priceItems(items,products,total);
+        const value=lines.reduce((sum,i)=>sum+Math.round(i.subtotal*100),0)/100;
+        const row=await result(db.from('orders').insert({
+            created_at:new Date().toISOString(),updated_at:new Date().toISOString(),order_number:'SP-'+randomUUID().slice(0,18),customer_name:field('name',true),phone:field('phone',true),
+            email:field('email'),address:field('address',true),city:field('city',true),pin_code:field('pinCode',true),
+            state:field('state'),country:field('country')||'India',items:lines,subtotal:value,shipping:0,total:value,
+            payment_method:'Razorpay',payment_status:'Pending',order_status:'Pending',order_type:'Product'
+        }).select('id,order_number').single());
+        res.json({success:true,order:{id:row.id,orderNumber:row.order_number}});
     });
-
-    app.post("/api/razorpay/verify", async (req, res) => {
-        try {
-            const {
-                razorpay_order_id,
-                razorpay_payment_id,
-                razorpay_signature,
-                spandanOrderId
-            } = req.body;
-
-            if (
-                !razorpay_order_id ||
-                !razorpay_payment_id ||
-                !razorpay_signature
-            ) {
-                return res.status(400).json({
-                    success: false,
-                    message: "Missing payment verification details"
-                });
-            }
-
-            const expectedSignature = crypto
-                .createHmac("sha256", keySecret)
-                .update(
-                    razorpay_order_id + "|" + razorpay_payment_id
-                )
-                .digest("hex");
-
-            if (expectedSignature !== razorpay_signature) {
-                return res.status(400).json({
-                    success: false,
-                    message: "Payment verification failed"
-                });
-            }
-
-            if (!supabase || !spandanOrderId) {
-                return res.status(500).json({
-                    success: false,
-                    message: "Order could not be linked to payment"
-                });
-            }
-
-            const { data, error } = await supabase
-                .from("orders")
-                .update({
-                    payment_status: "Paid",
-                    order_status: "Confirmed",
-                    updated_at: new Date().toISOString()
-                })
-                .eq("id", spandanOrderId)
-                .select()
-                .maybeSingle();
-
-            if (error) {
-                console.error("Order payment update error:", error);
-
-                return res.status(500).json({
-                    success: false,
-                    message: "Payment verified but order update failed"
-                });
-            }
-
-            if (!data) {
-                return res.status(404).json({
-                    success: false,
-                    message: "Payment verified but order was not found"
-                });
-            }
-
-            res.json({
-                success: true,
-                verified: true,
-                paymentId: razorpay_payment_id
-            });
-        } catch (error) {
-            console.error("Payment verification error:", error);
-
-            res.status(500).json({
-                success: false,
-                message: "Payment verification failed"
-            });
-        }
+    post('/api/razorpay/create-order',async(req,res)=>{
+        const receipt=req.body.receipt;
+        if(!/^SP-[a-f0-9-]{18}$/.test(receipt))fail('Please refresh checkout');
+        const row=await result(db.from('orders').select('*').eq('order_number',receipt).maybeSingle());
+        if(!row||row.gateway_order_id||row.payment_status!=='Pending')fail('Order unavailable',409);
+        const amount=Math.round(Number(row.total)*100);
+        const remote=await api('orders',{receipt,amount,currency:'INR'});
+        if(!/^order_[a-zA-Z0-9]+$/.test(remote.id)||remote.amount!==amount||remote.currency!=='INR')fail('Order mismatch',502);
+        const saved=await result(db.from('orders').update({gateway_order_id:remote.id}).eq('id',row.id)
+            .is('gateway_order_id',null).select('id').maybeSingle());
+        if(!saved)fail('Payment already started',409);
+        res.json({success:true,order:{id:remote.id,amount,currency:'INR'}});
     });
-};
-
+    post('/api/razorpay/verify',async(req,res)=>{
+        const {razorpay_payment_id:pid,razorpay_signature:sig,razorpay_order_id:rid,spandanOrderId:id}=req.body;
+        if(!Number.isSafeInteger(Number(id))||typeof sig!=='string'||typeof pid!=='string')fail('Invalid payment');
+        const row=await result(db.from('orders').select('*').eq('id',Number(id)).maybeSingle());
+        if(!row||row.gateway_order_id!==rid||!validProof(row,pid,sig,secret))fail('Invalid payment proof',403);
+        const p=await api('payments/'+pid);
+        if(p.id!==pid)fail('Payment mismatch',409);
+        await confirm(db,row,p);
+        res.json({success:true,verified:true});
+    });
+    // Recover closed checkout windows on a running server or after a cold start.
+    let busy=false;
+    async function reconcile(){
+        if(busy||!ready||!db)return;
+        busy=true;
+        try{
+            const since=new Date(Date.now()-7*86400000).toISOString();
+            const rows=await result(db.from('orders').select('*').gte('created_at',since).not('gateway_order_id','is',null)
+                .is('captured_payment_id',null).order('updated_at',{ascending:true}).limit(8));
+            for(const row of rows){
+                if(!/^order_[a-zA-Z0-9]+$/.test(row.gateway_order_id))continue;
+                await result(db.from('orders').update({updated_at:new Date().toISOString()}).eq('id',row.id));
+                const data=await api('orders/'+row.gateway_order_id+'/payments');
+                const p=data.items?.find(p=>validPayment(row,p));
+                if(p)await confirm(db,row,p);
+            }
+            const alerts=await result(db.from('orders').select('*').gte('created_at',since).not('captured_payment_id','is',null)
+                .is('alert_claimed_at',null).eq('payment_status','Paid').limit(8));
+            for(const order of alerts)await alertOwner(db,order);
+        }catch{console.error('Order reconciliation incomplete')}
+        finally{busy=false}
+    }
+    setTimeout(reconcile,10000).unref();
+    setInterval(reconcile,5*60000).unref();
+}
+module.exports=Object.assign(register,{validProof,validPayment,priceItems,confirm});

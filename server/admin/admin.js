@@ -13,7 +13,12 @@ function decodeColorEntry(value) {
 // SPANDAN 3D - ADMIN JAVASCRIPT
 // =====================================================
 
-const API_URL = "https://spandan-3d.onrender.com";
+const adminHost = "https://spandan-3d.onrender.com";
+const API_URL = "";
+if (adminHost && location.origin !== adminHost) {
+    location.replace(adminHost + '/admin');
+    throw new Error('Opening secure admin');
+}
 
 let orders = [];
 let products = [];
@@ -550,7 +555,7 @@ function createOrderRow(order) {
             <td>
 
                 <select
-                    class="payment-select"
+                    class="payment-select" ${order.paymentMethod==="Razorpay" ? "disabled" : ""}
                     data-order-id="${order.id}"
                 >
 

@@ -11,10 +11,10 @@ async function initialize(db) {
     batch[batch.length-2]=batch.at(-2).bind('home-hero',JSON.stringify(hero));
     try{await db.batch(batch)}catch(error){if(!await done())throw error}
 }
-export default {async fetch(request,env){
+export default {async fetch(request,env,ctx){
     if(new URL(request.url).pathname.startsWith('/api/')){
         ready??=initialize(env.DB).catch(e=>{ready=null;throw e});
         await ready;
     }
-    return store.fetch(request,env);
+    return store.fetch(request,env,ctx);
 }};

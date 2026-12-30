@@ -1,3 +1,4 @@
+import {notify} from './alerts.mjs';
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 function check(ok,message='Invalid request',status=400){
     if(!ok) throw Object.assign(new Error(message),{status});
@@ -82,7 +83,7 @@ async function submit(req,db,env){
     await db.prepare('INSERT INTO orders(id,doc) VALUES(?,?)').bind(id,JSON.stringify(order)).run();
     return json({success:true,order:{id,orderNumber}});
 }
-async function payment(req,db,env,action){
+async function payment(req,db,env,action,ctx){
     const {key,secret,issues}=razorpayConfig(env);
     if(issues.length) {
         return json({success:false,message:'Payments unavailable',...(action==='config'?{issues}:{})},503);
@@ -116,12 +117,41 @@ async function payment(req,db,env,action){
     if(row.paid===pid)return json({verified:true});
     const captured=await call('payments/'+pid);
     check(captured.order_id===row.razor&&captured.amount===amount&&captured.currency==='INR'&&captured.status==='captured','Payment not confirmed',409);
-    await db.prepare("UPDATE orders SET paid=?,doc=json_set(doc,'$.paymentStatus','Paid','$.orderStatus','Confirmed','$.paymentId',?) WHERE id=? AND paid IS NULL").bind(pid,pid,id).run();
+    return confirmPayment(env,ctx,id,pid,order);
+}
+
+async function confirmPayment(env,ctx,id,pid,order){
+    const saved=await env.DB.prepare("UPDATE orders SET paid=?,doc=json_set(doc,'$.paymentStatus','Paid','$.orderStatus','Confirmed','$.paymentId',?) WHERE id=? AND paid IS NULL").bind(pid,pid,id).run();
+    if(saved.meta.changes===1){
+        const delivery=notify(env,order).catch(()=>console.error('Telegram alert failed'));
+        if(ctx)ctx.waitUntil(delivery);
+        else await delivery;
+    }
     return json({success:true,verified:true});
 }
 
-async function route(req,env){
+async function webhook(req,env,ctx){
+    const secret=env.RAZORPAY_WEBHOOK_SECRET;
+    check(secret&&req.method==='POST','Unavailable',404);
+    const sig=req.headers.get('X-Razorpay-Signature')||'';
+    check(/^[a-f0-9]{64}$/i.test(sig),'Invalid signature',403);
+    const raw=await req.arrayBuffer();
+    const key=await crypto.subtle.importKey('raw',encoder.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+    const bytes=Uint8Array.from(sig.match(/../g),v=>parseInt(v,16));
+    check(await crypto.subtle.verify('HMAC',key,bytes,raw),'Invalid signature',403);
+    const event=JSON.parse(new TextDecoder().decode(raw));
+    const p=event.payload?.payment?.entity;
+    if(event.event!=='payment.captured'||!p?.order_id)return json({ignored:true});
+    const row=await env.DB.prepare('SELECT id,doc,paid FROM orders WHERE razor=?').bind(p.order_id).first();
+    if(!row||row.paid)return json({ignored:true});
+    const order=JSON.parse(row.doc);
+    check(p.status==='captured'&&p.currency==='INR'&&p.amount===Math.round(order.total*100)&&/^pay_[a-zA-Z0-9]+$/.test(p.id));
+    return confirmPayment(env,ctx,row.id,p.id,order);
+}
+
+async function route(req,env,ctx){
     const url=new URL(req.url), db=env.DB, path=url.pathname, method=req.method;
+    if(path==='/api/razorpay/webhook')return webhook(req,env,ctx);
     const get=method==='GET';
     if(!get)check(req.headers.get('Origin')===url.origin,'Invalid origin',403);
     if(path==='/')return env.ASSETS.fetch(new Request(new URL('/index.html',url),req));
@@ -156,7 +186,7 @@ async function route(req,env){
         return json(id?rows[0]||null:rows);
     }
     if(resource==='orders'&&!id&&method==='POST')return submit(req,db,env);
-    if(resource==='razorpay')return payment(req,db,env,id);
+    if(resource==='razorpay')return payment(req,db,env,id,ctx);
     // The checkout can report dismissal or failure for its random order ID.
     // Neither callback can mark an order paid or change a confirmed payment.
     if(!admin && resource==='orders' && method==='PATCH' && id && ['status','payment'].includes(action)){
@@ -223,8 +253,8 @@ async function route(req,env){
     }
     return json({message:'Not found'},404);
 }
-export default {async fetch(req,env){
-    try{return await route(req,env)}
+export default {async fetch(req,env,ctx){
+    try{return await route(req,env,ctx)}
     catch(err){
         if(!err.status)console.error('Store operation failed',err.name);
         return json({success:false,message:err.status?err.message:'Store temporarily unavailable'},err.status||500);

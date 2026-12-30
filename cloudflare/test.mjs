@@ -75,3 +75,27 @@ test('configuration checks identify missing settings without returning credentia
     }
     assert.deepEqual(await (await config(' '+key+' ',secret+'\n')).json(),{success:true,keyId:key});
 });
+
+test('signed payment webhook alerts once, without customer data',async t=>{
+    const {order:{id}}=await (await call('orders',order)).json();
+    raw.prepare('UPDATE orders SET razor=? WHERE id=?').run('order_hook',id);
+    const config={...env,RAZORPAY_WEBHOOK_SECRET:crypto.randomUUID(),TELEGRAM_BOT_TOKEN:'123:dummy',TELEGRAM_CHAT_ID:'456'};
+    const sent=[];
+    t.mock.method(globalThis,'fetch',async(url,opts)=>{
+        sent.push(JSON.parse(opts.body));return Response.json({ok:true});
+    });
+    const hook=(amount,valid=true)=>{
+        const body=JSON.stringify({event:'payment.captured',payload:{payment:{entity:{
+            status:'captured',currency:'INR',amount,id:'pay_hook',order_id:'order_hook'}}}});
+        const sig=createHmac('sha256',valid?config.RAZORPAY_WEBHOOK_SECRET:'wrong').update(body).digest('hex');
+        return worker.fetch(new Request(origin+'/api/razorpay/webhook',{method:'POST',body,headers:{'X-Razorpay-Signature':sig}}),config);
+    };
+    assert.equal((await hook(49900,false)).status,403);
+    assert.equal((await hook(1)).status,400);
+    assert.equal(sent.length,0);
+    for(let i=0;i<2;i++)assert.equal((await hook(49900)).status,200);
+    assert.equal(sent.length,1);
+    assert.equal(sent[0].chat_id,'456');
+    assert.match(sent[0].text,/₹499/);
+    assert.doesNotMatch(sent[0].text,/0000000000|Pune|411001/);
+});

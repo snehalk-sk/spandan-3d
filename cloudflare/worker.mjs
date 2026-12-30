@@ -101,7 +101,7 @@ async function payment(req,db,env,action,ctx){
     const call=async(path,body)=>{
         const response=await fetch('https://api.razorpay.com/v1/'+path,{
             headers:{Authorization:'Basic '+btoa(key+':'+secret),'Content-Type':'application/json'},
-            method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,redirect:'error'});
+            method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,redirect:'manual'});
         check(response.ok,'Payment provider unavailable. Please contact the store.',502);
         return response.json();
     };
@@ -163,7 +163,7 @@ async function route(req,env,ctx){
     const admin=await isAdmin(req,env);
     if(path==='/api/telegram-test'||path==='/admin'||path.startsWith('/server/admin/')){
         if(path==='/api/telegram-test'){
-            const page=(body,status=200)=>new Response('<!doctype html><meta name="viewport" content="width=device-width"><title>Spandan alerts</title><h2>Spandan · Telegram bot and chat check</h2>'+body,{status,headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; form-action 'self'"}});
+            const page=(body,status=200)=>new Response('<!doctype html><meta name="viewport" content="width=device-width"><title>Spandan alerts</title><h2>Spandan · Telegram connection check</h2>'+body,{status,headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; form-action 'self'"}});
             const form='<form method="post"><label>Admin password<br><input name="password" type="password" autocomplete="current-password" required minlength="16"></label><p><button>Send test alert</button></p></form><p>No order or payment will be created.</p>';
             if(get){
                 if(!configured(env))return page('Reset ADMIN_PASSWORD in Cloudflare Production. Use at least 16 English letters, numbers or symbols and click Deploy.',503);

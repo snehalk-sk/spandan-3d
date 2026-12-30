@@ -161,3 +161,19 @@ test('Telegram diagnostics distinguish credentials and destination without expos
         assert.doesNotMatch(result,/private|dummy|456/);
     }
 });
+
+test('Telegram uses manual redirects and never forwards the token or prints transport errors',async t=>{
+    const {checkDelivery}=await import('./alerts.mjs');
+    const config={telegram:'123:dummy',TELEGRAM_CHAT_ID:'456'};
+    let calls=0;
+    t.mock.method(globalThis,'fetch',async(url,options)=>{
+        calls++;
+        assert.equal(options.redirect,'manual');
+        assert.equal(options.method,'GET');
+        if(calls===1)return new Response(null,{status:302});
+        throw new TypeError(url);
+    });
+    assert.match(await checkDelivery(config),/redirect blocked/);
+    assert.equal(await checkDelivery(config),'Request error during getMe. No message sent.');
+    assert.equal(calls,2);
+});

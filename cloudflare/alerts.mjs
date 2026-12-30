@@ -10,8 +10,8 @@ export async function sendTelegram(env,text){
     }
     for(let attempt=0;attempt<3;attempt++){
         try{
-            const response=await fetch('https://api.telegram.org/bot'+token+'/sendMessage',{
-                method:'POST',redirect:'error',signal:AbortSignal.timeout(4500),
+            const response=await telegramFetch('https://api.telegram.org/bot'+token+'/sendMessage',4500,{
+                method:'POST',redirect:'manual',
                 headers:{'Content-Type':'application/json'},
                 body:JSON.stringify({chat_id,text,protect_content:true})
             });
@@ -30,16 +30,19 @@ export async function checkDelivery(env){
     const chat_id=env.TELEGRAM_CHAT_ID.trim();
     for(const method of ['getMe','sendMessage']){
         try{
-            const res=await fetch(base+method,{
-                method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),
+            const res=await telegramFetch(base+method,8000,method==='getMe'?
+                {method:'GET',redirect:'manual'}:{
+                method:'POST',redirect:'manual',
                 headers:{'Content-Type':'application/json'},
-                body:JSON.stringify(method==='getMe'?{}:{chat_id,protect_content:true,
+                body:JSON.stringify({chat_id,protect_content:true,
                     text:'Spandan test alert. Your Telegram connection works. No order was placed.'})
             });
+            if(res.status>=300&&res.status<400)return 'Unexpected redirect blocked during '+method;
             if([401,404].includes(res.status))return 'Token rejected. Save the current @Spandanordersbot token from BotFather as TELEGRAM_BOT_TOKEN in Production.';
             if(res.status===429)return 'Telegram rate limit. Wait a few minutes before trying again.';
             if(res.status>=500)return 'Telegram service unavailable. Try later.';
-            const data=await res.json();
+            const data=await res.json().catch(()=>null);
+            if(!data)return 'Unexpected Telegram response during '+method+' (HTTP '+res.status+').';
             if(!res.ok||!data.ok){
                 if(method==='sendMessage'&&res.status===403)return 'Telegram denied access. Check whether @Spandanordersbot is blocked on your receiving account.';
                 if(method==='sendMessage'&&res.status===400)return 'Bot verified. Telegram rejected the destination. Check TELEGRAM_CHAT_ID is your personal numeric ID for the account that started @Spandanordersbot.';
@@ -49,7 +52,17 @@ export async function checkDelivery(env){
                 if(data.result?.username?.toLowerCase()!=='spandanordersbot')return 'Different bot detected. Set TELEGRAM_BOT_TOKEN to the token for @Spandanordersbot.';
                 if(String(data.result.id)===chat_id)return 'TELEGRAM_CHAT_ID contains the bot ID. Replace it with your personal numeric Telegram ID.';
             }
-        }catch{return 'No confirmation from Telegram during '+method+'. Check your chat before retrying.'}
+        }catch(err){
+            const kind=err.name==='AbortError'?'Timeout':err.name==='TypeError'?'Request error':'Connection error';
+            return kind+' during '+method+(method==='getMe'?'. No message sent.':'. Check your chat before retrying.');
+        }
     }
     return 'Telegram accepted the test. Check your bot chat.';
+}
+
+async function telegramFetch(url,ms,options){
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),ms);
+    try{return await fetch(url,{...options,signal:controller.signal})}
+    finally{clearTimeout(timer)}
 }

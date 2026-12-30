@@ -8,9 +8,13 @@ const encoder=new TextEncoder();
 const uuid=()=>crypto.randomUUID();
 const slots=['home-hero','home-idols','home-custom','about-main'];
 
+function configured(env){
+    return env.ADMIN_PASSWORD?.length>=16 && /^[ -~]+$/.test(env.ADMIN_PASSWORD);
+}
 async function isAdmin(request,env){
     if(!env.ADMIN_PASSWORD||env.ADMIN_PASSWORD.length<16)return false;
     const given=request.headers.get('Authorization')||'';
+    if(/[^\x00-\xff]/.test(env.ADMIN_PASSWORD))return false;
     const expected='Basic '+btoa('admin:'+env.ADMIN_PASSWORD);
     const digest=async s=>new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(s)));
     const [a,b]=await Promise.all([digest(given),digest(expected)]);
@@ -158,15 +162,25 @@ async function route(req,env,ctx){
     const [,,resource,id,action]=path.split('/');
     const admin=await isAdmin(req,env);
     if(path==='/api/telegram-test'||path==='/admin'||path.startsWith('/server/admin/')){
-        if(!admin)return new Response('Admin sign-in required',{status:401,headers:{'WWW-Authenticate':'Basic realm="Spandan"','Cache-Control':'no-store'}});
         if(path==='/api/telegram-test'){
-            const page=body=>new Response('<!doctype html><meta name="viewport" content="width=device-width"><title>Spandan alerts</title><h2>Spandan · Telegram</h2>'+body,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; form-action 'self'"}});
-            if(get)return page('<form method="post"><button>Send test alert</button></form><p>No payment or order will be created.</p>');
+            const page=(body,status=200)=>new Response('<!doctype html><meta name="viewport" content="width=device-width"><title>Spandan alerts</title><h2>Spandan · Telegram</h2>'+body,{status,headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; form-action 'self'"}});
+            const form='<form method="post"><label>Admin password<br><input name="password" type="password" autocomplete="current-password" required minlength="16"></label><p><button>Send test alert</button></p></form><p>No order or payment will be created.</p>';
+            if(get){
+                if(!configured(env))return page('Reset ADMIN_PASSWORD in Cloudflare Production. Use at least 16 English letters, numbers or symbols and click Deploy.',503);
+                return page(form);
+            }
             check(method==='POST');
+            if(req.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded')){
+                const password=(await req.formData()).get('password');
+                if(typeof password!=='string'||!/^[ -~]{16,}$/.test(password)||
+                   !await isAdmin({headers:new Headers({Authorization:'Basic '+btoa('admin:'+password)})},env))
+                    return page('<p>Password did not match. Check the deployed ADMIN_PASSWORD.</p>'+form,403);
+            }else if(!admin)return new Response('Admin sign-in required',{status:401});
             if(!env.TELEGRAM_BOT_TOKEN||!env.TELEGRAM_CHAT_ID)return page('Check TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Cloudflare Production.');
             const sent=await sendTelegram(env,'Spandan test alert. Your Telegram connection works. No order was placed.');
             return page(sent?'Telegram accepted the test. Check your bot chat.':'Delivery unconfirmed. Send /start to your bot and check both Telegram settings.');
         }
+        if(!admin)return new Response('Admin sign-in required',{status:401,headers:{'WWW-Authenticate':'Basic realm="Spandan"','Cache-Control':'no-store'}});
         if(path==='/admin')return Response.redirect(new URL('/server/admin/dashboard.html',url),302);
         return env.ASSETS.fetch(req);
     }

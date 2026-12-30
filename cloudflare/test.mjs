@@ -102,7 +102,7 @@ test('signed payment webhook alerts once, without customer data',async t=>{
 
 test('Telegram test requires admin and explicit same-origin POST',async t=>{
     let n=0;
-    t.mock.method(globalThis,'fetch',async()=>{n++;return Response.json({ok:true})});
+    t.mock.method(globalThis,'fetch',async url=>{if(url.endsWith('getMe'))return Response.json({ok:true,result:{username:'Spandanordersbot',id:123}});n++;return Response.json({ok:true})});
     const url=origin+'/api/telegram-test';
     const config={...env,TELEGRAM_BOT_TOKEN:'123:dummy',TELEGRAM_CHAT_ID:'456'};
     const headers={Authorization:'Basic '+btoa('admin:'+env.ADMIN_PASSWORD)};
@@ -117,7 +117,7 @@ test('Telegram test requires admin and explicit same-origin POST',async t=>{
 
 test('Telegram form checks password even when a browser cached Basic credentials',async t=>{
     let n=0;
-    t.mock.method(globalThis,'fetch',async()=>{n++;return Response.json({ok:true})});
+    t.mock.method(globalThis,'fetch',async url=>{if(url.endsWith('getMe'))return Response.json({ok:true,result:{username:'Spandanordersbot',id:123}});n++;return Response.json({ok:true})});
     const url=origin+'/api/telegram-test';
     const config={...env,telegram:'123:dummy',TELEGRAM_CHAT_ID:'456'};
     const post=password=>worker.fetch(new Request(url,{method:'POST',headers:{Origin:origin,Authorization:'Basic '+btoa('admin:'+env.ADMIN_PASSWORD)},body:new URLSearchParams({password})}),config);
@@ -139,5 +139,25 @@ test('Telegram setup identifies missing secrets separately after login',async()=
         const html=await result.text();
         assert.ok(html.includes(expected)&&!html.includes(absent));
         assert.doesNotMatch(html,/123:dummy|456/);
+    }
+});
+
+test('Telegram diagnostics distinguish credentials and destination without exposing private data',async t=>{
+    const {checkDelivery}=await import('./alerts.mjs');
+    const config={telegram:'123:dummy',TELEGRAM_CHAT_ID:'456'};
+    let status=401,bot='OtherBot';
+    t.mock.method(globalThis,'fetch',async url=>url.endsWith('getMe')&&status!==401?
+        Response.json({ok:true,result:{username:bot,id:123}}):
+        Response.json({ok:false,description:'private'},{status}));
+    assert.match(await checkDelivery(config),/Token rejected/);
+    status=400;
+    assert.match(await checkDelivery(config),/Different bot/);
+    bot='Spandanordersbot';
+    assert.match(await checkDelivery({...config,TELEGRAM_CHAT_ID:'123'}),/bot ID/);
+    for(const [code,re] of [[400,/destination/],[403,/blocked/],[429,/rate limit/],[502,/unavailable/]]){
+        status=code;
+        const result=await checkDelivery(config);
+        assert.match(result,re);
+        assert.doesNotMatch(result,/private|dummy|456/);
     }
 });

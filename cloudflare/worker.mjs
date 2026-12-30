@@ -1,4 +1,4 @@
-import {notify,sendTelegram,botToken} from './alerts.mjs';
+import {notify,checkDelivery,botToken} from './alerts.mjs';
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 function check(ok,message='Invalid request',status=400){
     if(!ok) throw Object.assign(new Error(message),{status});
@@ -163,7 +163,7 @@ async function route(req,env,ctx){
     const admin=await isAdmin(req,env);
     if(path==='/api/telegram-test'||path==='/admin'||path.startsWith('/server/admin/')){
         if(path==='/api/telegram-test'){
-            const page=(body,status=200)=>new Response('<!doctype html><meta name="viewport" content="width=device-width"><title>Spandan alerts</title><h2>Spandan · Telegram connection check</h2>'+body,{status,headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; form-action 'self'"}});
+            const page=(body,status=200)=>new Response('<!doctype html><meta name="viewport" content="width=device-width"><title>Spandan alerts</title><h2>Spandan · Telegram bot and chat check</h2>'+body,{status,headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; form-action 'self'"}});
             const form='<form method="post"><label>Admin password<br><input name="password" type="password" autocomplete="current-password" required minlength="16"></label><p><button>Send test alert</button></p></form><p>No order or payment will be created.</p>';
             if(get){
                 if(!configured(env))return page('Reset ADMIN_PASSWORD in Cloudflare Production. Use at least 16 English letters, numbers or symbols and click Deploy.',503);
@@ -183,8 +183,7 @@ async function route(req,env,ctx){
             if(!chat)issues.push('Chat ID missing. Add TELEGRAM_CHAT_ID in Cloudflare Production.');
             else if(!/^\d+$/.test(chat))issues.push('Chat ID format incorrect. Enter only the digits of your personal Telegram ID.');
             if(issues.length)return page(issues.map(issue=>'<p>'+issue+'</p>').join(''));
-            const sent=await sendTelegram(env,'Spandan test alert. Your Telegram connection works. No order was placed.');
-            return page(sent?'Telegram accepted the test. Check your bot chat.':'Delivery unconfirmed. Send /start to your bot and check both Telegram settings.');
+            return page(await checkDelivery(env));
         }
         if(!admin)return new Response('Admin sign-in required',{status:401,headers:{'WWW-Authenticate':'Basic realm="Spandan"','Cache-Control':'no-store'}});
         if(path==='/admin')return Response.redirect(new URL('/server/admin/dashboard.html',url),302);

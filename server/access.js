@@ -10,7 +10,7 @@ function access(req,res,next){
     const configured=password?.length>=16;
     req.storeAdmin=!!configured&&timingSafeEqual(digest(req.get('Authorization')||''),digest('Basic '+Buffer.from('admin:'+password).toString('base64')));
     res.set('X-Content-Type-Options','nosniff');
-    res.set('Referrer-Policy','no-referrer');
+    res.set('Referrer-Policy',path==='/telegram-test'?'same-origin':'no-referrer');
     if(publicRead||publicWrite||path.startsWith('/uploads/products/')&&read)return next();
     if(read&&path==='/api/products'&&req.query.public==='1')return next();
     res.set('Cache-Control','private, no-store');
@@ -20,7 +20,13 @@ function access(req,res,next){
         if(read&&(path==='/admin'||path==='/telegram-test'||path.startsWith('/server/admin/')||req.get('Referer')?.startsWith(origin+'/server/admin/')))res.set('WWW-Authenticate','Basic realm="Spandan"');
         return res.status(401).json({message:'Admin sign-in required'});
     }
-    if(!read&&req.get('Origin')!==origin)return res.sendStatus(403);
+    if(!read&&req.get('Origin')!==origin){
+        // A privacy setting can suppress Origin on a same-origin form submission.
+        const localTest=path==='/telegram-test' && req.method==='POST' &&
+            req.get('Sec-Fetch-Site')==='same-origin' &&
+            (!req.get('Origin')||req.get('Origin')==='null');
+        if(!localTest)return res.sendStatus(403);
+    }
     if(path.startsWith('/uploads/'))res.set('Content-Disposition','attachment');
     return next();
 }

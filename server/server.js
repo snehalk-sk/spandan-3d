@@ -2957,6 +2957,14 @@ app.patch(
     async (req,res,next)=>{
         const {data,error}=await supabase.from("orders").select("payment_method").eq("id",req.params.id).single();
         if(error||!data)return res.sendStatus(404);
+        if(data.payment_method==="COD50"){
+            if(req.body.paymentStatus!=="Paid")return res.status(409).json({message:"Only a confirmed advance can be settled."});
+            const saved=await supabase.from("orders").update({payment_status:"Paid",updated_at:new Date().toISOString()})
+                .eq("id",req.params.id).eq("payment_method","COD50").eq("payment_status","Part paid")
+                .not("captured_payment_id","is",null).select("id").maybeSingle();
+            if(saved.error||!saved.data)return res.status(409).json({message:"Check the advance and reload this order."});
+            return res.json({success:true});
+        }
         if(data.payment_method==="Razorpay")return res.status(409).json({message:"Razorpay payments are verified automatically."});
         next();
     },

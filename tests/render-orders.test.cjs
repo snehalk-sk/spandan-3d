@@ -86,3 +86,22 @@ test('checkout close is private, idempotent and cannot cancel processing or capt
  await register.dismiss(db,api,body);assert.equal(row.order_status,'Confirmed');
  await new Promise(resolve=>setImmediate(resolve));assert.equal(sent.length,2);assert.match(sent[1].text,/Paid/);
 });
+
+test('COD captures half of the server total and keeps the balance outstanding', async t=>{
+ const row={id:9,order_number:'SP-cod',gateway_order_id:'order_cod',payment_method:'COD50',total:499,items:[]};
+ const payment={id:'pay_cod',order_id:'order_cod',amount:24950,currency:'INR',status:'captured',captured:true};
+ assert.ok(!validPayment({...row,payment_method:'Razorpay'},payment));
+ assert.ok(!validPayment(row,{...payment,amount:24949}));
+ assert.ok(!validPayment(row,{...payment,amount:49900}));
+ assert.ok(validPayment({...row,total:499.01},{...payment,amount:24951}));
+ const sent=[];
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{sent.push(JSON.parse(opts.body));return Response.json({ok:true})});
+ const env={...process.env};
+ t.after(()=>{for(const k of ['TELEGRAM_BOT_TOKEN','TELEGRAM_CHAT_ID'])if(env[k])process.env[k]=env[k];else delete process.env[k]});
+ process.env.TELEGRAM_BOT_TOKEN='123:dummy';process.env.TELEGRAM_CHAT_ID='456';
+ const db={from(){return {update(data){Object.assign(row,data);return this},eq(){return this},is(){return this},not(){return this},select(){return this},maybeSingle(){return {data:row}}}}};
+ await register.confirm(db,row,payment);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(row.order_status,'Confirmed');assert.equal(row.payment_status,'Part paid');
+ assert.match(sent[0].text,/Advance received ₹249.50 · Collect ₹249.50/);
+});

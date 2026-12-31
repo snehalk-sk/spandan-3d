@@ -2,10 +2,12 @@ export async function notify(env,order,closed=false){
     const lines=order.items.map(i=>i.quantity+' × '+[i.name,i.color].filter(Boolean).join(' · ').slice(0,90));
     const button={text:'View order and delivery details',
         url:'https://spandan-3d.snehakhodade2005.workers.dev/server/admin/dashboard.html?order='+encodeURIComponent(order.orderNumber)};
-    const message=closed?['Spandan | Checkout cancelled · ₹'+order.total,order.orderNumber,
+    const cod=order.paymentMethod==='COD50',paise=Math.round(order.total*100);
+    const headline=cod?'Spandan | COD · Total ₹'+order.total+'\nAdvance received ₹'+(Math.ceil(paise/2)/100).toFixed(2)+' · Collect ₹'+(Math.floor(paise/2)/100).toFixed(2)+' on delivery':'Spandan | Paid ₹'+order.total;
+    const message=closed?['Spandan | Checkout cancelled · ₹'+order.total+(cod?' · COD advance unpaid':''),order.orderNumber,
         closed==='failed'?'Closed after a failed payment':'No payment received',...lines,
         'Check for a later payment or new order before following up.']:
-        ['Spandan | Paid ₹'+order.total,order.orderNumber,...lines];
+        [headline,order.orderNumber,...lines];
     const c=order.customer||{};
     const cleanField=value=>String(value||'').replace(/[\s\u202a-\u202e\u2066-\u2069]+/g,' ').trim();
     const address=[c.address,c.city,c.state,c.pinCode,c.country].map(cleanField).filter(Boolean).join(', ');

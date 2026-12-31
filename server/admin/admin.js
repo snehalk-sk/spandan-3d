@@ -317,17 +317,14 @@ function updateStats() {
                 order =>
                     String(
                         order.paymentStatus || ""
-                    ).toLowerCase() === "paid"
+                    ).toLowerCase() === "paid" || (order.paymentMethod==="COD50" && order.paymentStatus==="Part paid")
             )
             .reduce(
                 (
                     total,
                     order
                 ) =>
-                    total +
-                    Number(
-                        order.total || 0
-                    ),
+                    total + (order.paymentStatus==="Part paid"?Math.ceil(Math.round(order.total*100)/2)/100:Number(order.total||0)),
                 0
             );
 
@@ -481,6 +478,13 @@ function paymentOptions(selected) {
 // =====================================================
 
 function createOrderRow(order) {
+    const cod=order.paymentMethod==="COD50";
+    const paise=Math.round(Number(order.total)*100);
+    const balance=money(Math.floor(paise/2)/100);
+    const summary=cod?"<br>COD · "+(order.paymentStatus==="Part paid"?
+        "Advance "+money(Math.ceil(paise/2)/100)+"<br>Collect "+balance:
+        order.paymentStatus==="Paid"?"Balance collected":"Advance unpaid"):"";
+
 
     const customerName =
         `${order.customer?.firstName || ""} ${order.customer?.lastName || ""}`
@@ -547,7 +551,7 @@ function createOrderRow(order) {
 
                 <strong>
                     ${money(order.total)}
-                </strong>
+                </strong>${summary}
 
             </td>
 
@@ -555,11 +559,11 @@ function createOrderRow(order) {
             <td>
 
                 <select
-                    class="payment-select" ${order.paymentMethod==="Razorpay" ? "disabled" : ""}
+                    class="payment-select" data-cod="${cod?balance:""}" ${order.paymentMethod==="Razorpay" || (cod && order.paymentStatus!=="Part paid") ? "disabled" : ""}
                     data-order-id="${order.id}"
                 >
 
-                    ${paymentOptions(
+                    ${cod && order.paymentStatus==="Part paid" ? '<option selected disabled>Part paid</option><option value="Paid">Mark cash collected</option>' : paymentOptions(
                         order.paymentStatus
                     )}
 
@@ -878,6 +882,10 @@ document.addEventListener(
 
             const paymentStatus =
                 event.target.value;
+            if(event.target.dataset.cod&&!confirm("Have you collected "+event.target.dataset.cod+" for this delivery?")){
+                event.target.selectedIndex=0;
+                return;
+            }
 
 
             try {

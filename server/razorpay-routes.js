@@ -21,8 +21,12 @@ function priceItems(items,products,total){
     if(!Number.isSafeInteger(amount)||amount<=0||amount!==Math.round(Number(total)*100))fail('Please refresh your cart',409);
     return lines;
 }
+function charge(row){
+    const paise=Math.round(Number(row.total)*100);
+    return row.payment_method==='COD50'?Math.ceil(paise/2):paise;
+}
 const validPayment=(row,p)=>p?.status==='captured'&&p.captured===true&&p.currency==='INR'&&
-    p.order_id===row.gateway_order_id&&!!row.gateway_order_id&&p.amount===Math.round(Number(row.total)*100)&&/^pay_[a-zA-Z0-9]+$/.test(p.id);
+    p.order_id===row.gateway_order_id&&!!row.gateway_order_id&&p.amount===charge(row)&&/^pay_[a-zA-Z0-9]+$/.test(p.id);
 function validProof(row,pid,signature,secret){
     if(!row.gateway_order_id||!/^pay_[a-zA-Z0-9]+$/.test(pid)||!/^[a-f0-9]{64}$/i.test(signature))return false;
     const expected=createHmac('sha256',secret).update(row.gateway_order_id+'|'+pid).digest();
@@ -39,7 +43,8 @@ async function alertOwner(db,row){
     const claimed=await result(db.from('orders').update({alert_claimed_at:new Date().toISOString()})
         .eq('id',row.id).is('alert_claimed_at',null).not('captured_payment_id','is',null).select('id').maybeSingle());
     if(!claimed)return;
-    const text=['Spandan | Paid ₹'+row.total,row.order_number,...row.items.map(i=>i.quantity+' × '+String(i.name).slice(0,90))].join('\n');
+    const headline=row.payment_method==='COD50'?'Spandan | COD · Total ₹'+row.total+'\nAdvance received ₹'+(charge(row)/100).toFixed(2)+' · '+(row.payment_status==='Paid'?'Balance collected':'Collect ₹'+((Math.round(row.total*100)-charge(row))/100).toFixed(2)+' on delivery'):'Spandan | Paid ₹'+row.total;
+    const text=[headline,row.order_number,...row.items.map(i=>i.quantity+' × '+[i.name,i.color].filter(Boolean).join(' · ').slice(0,90))].join('\n');
     if(await sendOwner(token,chat_id,row,text)){
         await result(db.from('orders').update({alert_sent_at:new Date().toISOString()}).eq('id',row.id));
     }else{
@@ -78,7 +83,7 @@ async function dismiss(db,api,body){
     if(!changed)return;
     const token=process.env.TELEGRAM_BOT_TOKEN?.trim(),chat=process.env.TELEGRAM_CHAT_ID?.trim();
     if(!/^\d+:[\w-]+$/.test(token||'')||!/^\d+$/.test(chat||''))return;
-    const text=['Spandan | Checkout cancelled · ₹'+row.total,row.order_number,
+    const text=['Spandan | Checkout cancelled · ₹'+row.total+(row.payment_method==='COD50'?' · COD advance unpaid':''),row.order_number,
         items.length?'Closed after a failed payment':'No payment received',
         ...row.items.map(i=>i.quantity+' × '+[i.name,i.color].filter(Boolean).join(' · ').slice(0,90)),
         'Check for a later payment or new order before following up.'].join('\n');
@@ -87,7 +92,7 @@ async function dismiss(db,api,body){
 async function confirm(db,row,p){
     if(!validPayment(row,p))fail('Payment has not been confirmed yet. Please do not pay again.',409);
     if(row.captured_payment_id===p.id)return;
-    const updated=await result(db.from('orders').update({payment_status:'Paid',order_status:'Confirmed',
+    const updated=await result(db.from('orders').update({payment_status:row.payment_method==='COD50'?'Part paid':'Paid',order_status:'Confirmed',
         captured_payment_id:p.id,updated_at:new Date().toISOString()}).eq('id',row.id)
         .eq('gateway_order_id',p.order_id).is('captured_payment_id',null).select('id').maybeSingle());
     if(!updated){
@@ -153,7 +158,7 @@ function register(app,db){
             created_at:new Date().toISOString(),updated_at:new Date().toISOString(),order_number:'SP-'+randomUUID().slice(0,18),customer_name:field('name',true),phone:field('phone',true),
             email:field('email'),address:field('address',true),city:field('city',true),pin_code:field('pinCode',true),
             state:field('state'),country:field('country')||'India',items:lines,subtotal:value,shipping:0,total:value,
-            payment_method:'Razorpay',payment_status:'Pending',order_status:'Pending',order_type:'Product'
+            payment_method:req.body.paymentMethod==='COD50'?'COD50':'Razorpay',payment_status:'Pending',order_status:'Pending',order_type:'Product'
         }).select('id,order_number').single());
         res.json({success:true,order:{id:row.id,orderNumber:row.order_number}});
     });
@@ -162,7 +167,7 @@ function register(app,db){
         if(!/^SP-[a-f0-9-]{18}$/.test(receipt))fail('Please refresh checkout');
         const row=await result(db.from('orders').select('*').eq('order_number',receipt).maybeSingle());
         if(!row||row.gateway_order_id||row.payment_status!=='Pending')fail('Order unavailable',409);
-        const amount=Math.round(Number(row.total)*100);
+        const amount=charge(row);
         const remote=await api('orders',{receipt,amount,currency:'INR'});
         if(!/^order_[a-zA-Z0-9]+$/.test(remote.id)||remote.amount!==amount||remote.currency!=='INR')fail('Order mismatch',502);
         const saved=await result(db.from('orders').update({gateway_order_id:remote.id}).eq('id',row.id)
@@ -201,7 +206,7 @@ function register(app,db){
                 if(p)await confirm(db,row,p);
             }
             const alerts=await result(db.from('orders').select('*').gte('created_at',since).not('captured_payment_id','is',null)
-                .is('alert_claimed_at',null).eq('payment_status','Paid').limit(8));
+                .is('alert_claimed_at',null).in('payment_status',['Paid','Part paid']).limit(8));
             for(const order of alerts)await alertOwner(db,order);
         }catch{console.error('Order reconciliation incomplete')}
         finally{busy=false}

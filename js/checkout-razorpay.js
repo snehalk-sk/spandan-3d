@@ -74,12 +74,32 @@
     return item.name || item.title || item.productName || "3D Printed Product";
   }
 
+  const plans=document.getElementById("paymentPlans");
+  const money=paise=>"₹"+(paise/100).toFixed(2);
+  function renderPlan(){
+    if(!plans || button.disabled)return;
+    const sum=getCart().reduce((n,item)=>n+Math.round(price(item)*100)*qty(item),0);
+    if(!sum)return;
+    const half=Math.ceil(sum/2);
+    document.getElementById("fullAmount").textContent=money(sum)+" online · Nothing due on delivery";
+    document.getElementById("splitAmount").textContent=money(half)+" online now · "+money(sum-half)+" cash on delivery";
+    const cod=plans.querySelector(":checked")?.value==="COD50";
+    button.textContent=cod?"Pay "+money(half)+" advance →":"Pay "+money(sum)+" online →";
+  }
+  if(plans){
+    plans.addEventListener("change",renderPlan);
+    window.addEventListener("pageshow",renderPlan);
+    document.addEventListener("DOMContentLoaded",renderPlan);
+    const summary=document.getElementById("checkoutTotal");
+    if(summary)new MutationObserver(renderPlan).observe(summary,{childList:true,subtree:true,characterData:true});
+  }
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     event.stopImmediatePropagation();
 
     const cart = getCart();
 
+    if (button.disabled) return;
     if (!cart.length) {
       showStatus("Your cart is empty.", "error");
       return;
@@ -109,6 +129,9 @@
         0
       );
 
+      const cod=fd.get("paymentMethod")==="COD50";
+      if(plans)plans.disabled=true;
+      const paise=Math.round(total*100), now=cod?Math.ceil(paise/2):paise;
       const orderData = {
         customer: {
           firstName,
@@ -135,7 +158,7 @@
         subtotal: total,
         shipping: 0,
         total,
-        paymentMethod: "Razorpay",
+        paymentMethod: cod?"COD50":"Razorpay",
         paymentStatus: "Pending",
         orderStatus: "Pending",
         orderType: "Product"
@@ -184,6 +207,9 @@
         );
       }
 
+      if(paymentOrder.order.amount!==now || paymentOrder.order.currency!=="INR"){
+        throw new Error("Payment amount changed. Refresh checkout before paying.");
+      }
       const configResponse = await fetch(
         `${API_URL}/api/razorpay/config`
       );
@@ -200,7 +226,7 @@
         amount: paymentOrder.order.amount,
         currency: paymentOrder.order.currency,
         name: "Spandan 3D",
-        description: "3D Printed Order",
+        description: cod?"50% advance · "+money(paise-now)+" due on delivery":"3D Printed Order",
         order_id: paymentOrder.order.id,
 
         prefill: {
@@ -248,6 +274,7 @@
           }
 
           showStatus(
+            cod?`Order ${spandanOrder.orderNumber} confirmed. Advance paid ${money(now)}. Pay ${money(paise-now)} in cash on delivery.`:
             `Payment successful. Order ${spandanOrder?.orderNumber || ""} confirmed.`,
             "success"
           );
@@ -260,6 +287,7 @@
           button.textContent = "Payment Successful ✓";
           button.disabled = true;
 
+          if(cod){plans.disabled=true;button.textContent="Advance paid · "+money(paise-now)+" due on delivery";return;}
           setTimeout(() => {
             window.location.href = "index.html";
           }, 2500);
@@ -280,6 +308,7 @@
               body:JSON.stringify({orderId:spandanOrder.id,receipt:spandanOrder.orderNumber,
                 gatewayOrder:paymentOrder.order.id})
             }).catch(()=>console.warn('Checkout close could not be recorded.'));
+            if(plans)plans.disabled=false;
             button.disabled = false;
             button.textContent = originalText;
 
@@ -299,8 +328,7 @@
           "error"
         );
 
-        button.disabled = false;
-        button.textContent = originalText;
+        // Razorpay can retry in this modal. Unlock only after dismissal.
       });
 
       button.textContent = "Opening Razorpay...";
@@ -314,6 +342,7 @@
         "error"
       );
 
+      if(plans)plans.disabled=false;
       button.disabled = false;
       button.textContent = originalText;
     }

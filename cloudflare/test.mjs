@@ -203,3 +203,28 @@ test('closed checkout after failed attempt sends only one private alert and allo
     assert.equal(sent[0].protect_content,true);
     assert.equal(JSON.parse(raw.prepare('SELECT doc FROM orders WHERE id=?').get(created.id).doc).orderStatus,'Cancelled');
 });
+
+test('COD charges half and only an admin can settle the remaining cash after capture',async t=>{
+ const {order:{id}}=await (await call('orders',{...order,paymentMethod:'COD50'})).json();
+ const settle=admin=>call('orders/'+id+'/payment',{paymentStatus:'Paid'},admin,'PATCH');
+ const status=()=>JSON.parse(raw.prepare('SELECT doc FROM orders WHERE id=?').get(id).doc).paymentStatus;
+ assert.equal((await settle(true)).status,409);
+ let amount=1;
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{
+   if(url.endsWith('/orders')){
+     assert.equal(JSON.parse(opts.body).amount,24950);
+     return Response.json({id:'order_cod',amount:24950,currency:'INR'});
+   }
+   return Response.json({order_id:'order_cod',amount,currency:'INR',status:'captured'});
+ });
+ assert.equal((await call('razorpay/create-order',{orderId:id,amount:1})).status,200);
+ const proof={spandanOrderId:id,razorpay_order_id:'order_cod',razorpay_payment_id:'pay_cod',razorpay_signature:createHmac('sha256',env.RAZORPAY_KEY_SECRET).update('order_cod|pay_cod').digest('hex')};
+ assert.equal((await call('razorpay/verify',proof)).status,409);
+ amount=24950;
+ assert.equal((await call('razorpay/verify',proof)).status,200);
+ assert.equal(status(),'Part paid');
+ assert.equal((await settle(false)).status,403);
+ assert.equal((await settle(true)).status,200);
+ assert.equal(status(),'Paid');
+ assert.equal((await settle(true)).status,409);
+});

@@ -544,7 +544,13 @@
     }
 
 
-    /* ONLINE PAYMENT CARD */
+    #paymentPlans {padding:0;margin:0;border:0;min-width:0}
+    #paymentPlans legend {font-size:14px;margin-bottom:8px}
+    #paymentPlans label {display:flex;align-items:center;gap:14px;border:1px solid #ccd7cb;border-radius:14px;padding:16px;margin-bottom:12px;cursor:pointer;background:white}
+    #paymentPlans label:has(:checked) {border-color:#075e45;background:#edf5ea;box-shadow:inset 0 0 0 1px #075e45}
+    #paymentPlans input[type=radio] {width:18px;height:18px;min-height:0;flex:none;margin:0;padding:0;accent-color:#075e45;appearance:auto}
+    #paymentPlans small {display:block;color:#385347;font-size:14px;line-height:1.5;margin-top:4px}
+    #payNowBtn {white-space:normal}
 
     .online-payment-card {
       display: flex;
@@ -1221,7 +1227,7 @@
 
       <span>🇮🇳 Made in India</span>
 
-      <span>💳 Online payments only</span>
+      <span>💳 Online or 50% advance COD</span>
 
       <span>💬 WhatsApp support</span>
 
@@ -1582,7 +1588,7 @@
                 </h3>
 
                 <p>
-                  Pay securely using UPI, cards and other online payment methods.
+                  Both options use Razorpay for the online payment.
                 </p>
 
               </div>
@@ -1590,40 +1596,15 @@
             </div>
 
 
-            <div class="online-payment-card">
-
-              <div class="payment-icon">
-                📱
-              </div>
-
-
-              <div class="payment-content">
-
-                <strong>
-                  Online Payment
-                </strong>
-
-                <p>
-                  Your order will be saved first and the order details
-                  will also be prepared in WhatsApp.
-                </p>
-
-              </div>
-
-
-              <div class="payment-selected">
-                ✓
-              </div>
-
-            </div>
-
-
-            <input
-              type="hidden"
-              name="paymentMethod"
-              value="Online Payment"
-            >
-
+            <fieldset id="paymentPlans">
+              <legend>Choose how to pay</legend>
+              <label><input type="radio" name="paymentMethod" value="Razorpay" checked>
+                <span><strong>Pay in full online</strong><small id="fullAmount">Pay the full amount now</small></span>
+              </label>
+              <label><input type="radio" name="paymentMethod" value="COD50">
+                <span><strong>Cash on delivery · 50% advance</strong><small id="splitAmount">Pay half online now and half in cash on delivery</small></span>
+              </label>
+            </fieldset>
 
             <div class="payment-types">
 
@@ -1672,7 +1653,7 @@
 
             <div class="payment-notice">
 
-              After clicking Pay Securely, Razorpay will open and let you choose UPI, Card or other available payment methods.
+              For cash on delivery, your order is confirmed once the 50% advance is verified. Pay the balance in cash when your parcel arrives.
 
             </div>
 
@@ -1689,7 +1670,7 @@
               id="payNowBtn"
               type="submit"
             >
-              Place Order & Continue to WhatsApp →
+              Pay securely →
             </button>
 
 
@@ -1704,7 +1685,7 @@
               🔒
 
               <span>
-                Your order is confirmed only after successful payment.
+                Keep your order number for reference.
               </span>
 
             </div>
@@ -1853,7 +1834,7 @@
   <script src="js/products.js"></script>
   <script src="js/main.js?v=20260907-2"></script>
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
-  <script src="js/checkout-razorpay.js?v=20261231-5"></script>
+  <script src="js/checkout-razorpay.js?v=cod50-1"></script>
 
 
   <script>
@@ -2186,7 +2167,7 @@
               </span>
 
               <strong>
-                ₹${lineTotal.toFixed(0)}
+                ₹${lineTotal.toFixed(2)}
               </strong>
 
             </div>
@@ -2201,7 +2182,7 @@
 
 
       checkoutTotalElement.textContent =
-        `₹${total.toFixed(0)}`;
+        `₹${total.toFixed(2)}`;
 
     }
 
@@ -2234,7 +2215,7 @@
           return `${index + 1}. ${name}
 Quantity: ${quantity}
 Price: ₹${price.toFixed(0)}
-Subtotal: ₹${lineTotal.toFixed(0)}`;
+Subtotal: ₹${lineTotal.toFixed(2)}`;
 
         }
       ).join("\n\n");
@@ -2546,7 +2527,7 @@ ${country}
 ${productMessage}
 
 *PRODUCT TOTAL*
-₹${total.toFixed(0)}
+₹${total.toFixed(2)}
 
 *SHIPPING*
 To be confirmed

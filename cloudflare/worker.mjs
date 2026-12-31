@@ -83,9 +83,13 @@ async function submit(req,db,env){
     check(Number.isSafeInteger(amount)&&amount>0&&amount===Math.round(input.total*100),'Prices changed. Refresh your cart.',409);
     const id=uuid(), orderNumber='SP-'+id.slice(0,18);
     const order={id,orderNumber,customer,items,subtotal:amount/100,shipping:0,total:amount/100,
-        paymentMethod:'Razorpay',paymentStatus:'Pending',orderStatus:'Pending',orderType:'Product',createdAt:now()};
+        paymentMethod:input.paymentMethod==='COD50'?'COD50':'Razorpay',paymentStatus:'Pending',orderStatus:'Pending',orderType:'Product',createdAt:now()};
     await db.prepare('INSERT INTO orders(id,doc) VALUES(?,?)').bind(id,JSON.stringify(order)).run();
     return json({success:true,order:{id,orderNumber}});
+}
+function charge(order){
+    const paise=Math.round(order.total*100);
+    return order.paymentMethod==='COD50'?Math.ceil(paise/2):paise;
 }
 async function payment(req,db,env,action,ctx){
     const {key,secret,issues}=razorpayConfig(env);
@@ -97,7 +101,7 @@ async function payment(req,db,env,action,ctx){
     const data=await payload(req),id=data.orderId||data.spandanOrderId;
     const row=await db.prepare('SELECT * FROM orders WHERE id=?').bind(id||'').first();
     check(row,'Unknown order',404);
-    const order=JSON.parse(row.doc), amount=Math.round(order.total*100);
+    const order=JSON.parse(row.doc), amount=charge(order);
     const call=async(path,body)=>{
         const response=await fetch('https://api.razorpay.com/v1/'+path,{
             headers:{Authorization:'Basic '+btoa(key+':'+secret),'Content-Type':'application/json'},
@@ -140,7 +144,7 @@ async function payment(req,db,env,action,ctx){
 }
 
 async function confirmPayment(env,ctx,id,pid,order){
-    const saved=await env.DB.prepare("UPDATE orders SET paid=?,doc=json_set(doc,'$.paymentStatus','Paid','$.orderStatus','Confirmed','$.paymentId',?) WHERE id=? AND paid IS NULL").bind(pid,pid,id).run();
+    const saved=await env.DB.prepare("UPDATE orders SET paid=?,doc=json_set(doc,'$.paymentStatus',?,'$.orderStatus','Confirmed','$.paymentId',?) WHERE id=? AND paid IS NULL").bind(pid,order.paymentMethod==='COD50'?'Part paid':'Paid',pid,id).run();
     if(saved.meta.changes===1){
         const delivery=notify(env,order).catch(()=>console.error('Telegram alert failed'));
         if(ctx)ctx.waitUntil(delivery);
@@ -164,7 +168,7 @@ async function webhook(req,env,ctx){
     const row=await env.DB.prepare('SELECT id,doc,paid FROM orders WHERE razor=?').bind(p.order_id).first();
     if(!row||row.paid)return json({ignored:true});
     const order=JSON.parse(row.doc);
-    check(p.status==='captured'&&p.currency==='INR'&&p.amount===Math.round(order.total*100)&&/^pay_[a-zA-Z0-9]+$/.test(p.id));
+    check(p.status==='captured'&&p.currency==='INR'&&p.amount===charge(order)&&/^pay_[a-zA-Z0-9]+$/.test(p.id));
     return confirmPayment(env,ctx,row.id,p.id,order);
 }
 
@@ -284,6 +288,17 @@ async function route(req,env,ctx){
         }
         if(method==='PATCH'&&id&&['payment','status'].includes(action)){
             const data=await payload(req);
+            if(action==='payment'){
+                const row=await db.prepare('SELECT doc,paid FROM orders WHERE id=?').bind(id).first();
+                check(row,'Order unavailable',404);
+                const order=JSON.parse(row.doc);
+                if(order.paymentMethod==='COD50'){
+                    check(row.paid&&order.paymentStatus==='Part paid'&&data.paymentStatus==='Paid','Verify the advance first',409);
+                    const result=await db.prepare("UPDATE orders SET doc=json_set(doc,'$.paymentStatus','Paid') WHERE id=? AND paid IS NOT NULL AND json_extract(doc,'$.paymentStatus')='Part paid'").bind(id).run();
+                    check(result.meta.changes===1,'Reload the order',409);
+                    return json({success:true});
+                }
+            }
             const field=action==='payment'?'paymentStatus':'orderStatus';
             await db.prepare('UPDATE orders SET doc=json_set(doc,?,?) WHERE id=?').bind('$.'+field,clean(data[field]),id).run();
             return json({success:true});

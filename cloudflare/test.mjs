@@ -101,7 +101,8 @@ test('signed payment webhook alerts once, without customer data',async t=>{
     assert.equal(link.searchParams.get('order'),JSON.parse(raw.prepare('SELECT doc FROM orders WHERE id=?').get(id).doc).orderNumber);
     assert.equal((await worker.fetch(new Request(link),env)).status,401);
     assert.match(sent[0].text,/₹499/);
-    assert.doesNotMatch(sent[0].text,/0000000000|Pune|411001/);
+    assert.match(sent[0].text,/Customer: Test\nPhone: 0000000000\nDelivery: Test, Pune, 411001/);
+    assert.equal(sent[0].protect_content,true);
 });
 
 test('Telegram test requires admin and explicit same-origin POST',async t=>{
@@ -198,6 +199,7 @@ test('closed checkout after failed attempt sends only one private alert and allo
     await close();assert.equal(sent.length,0);
     status='failed';await close();await close();
     assert.equal(sent.length,1);assert.match(sent[0].text,/Closed after a failed payment/);
-    assert.doesNotMatch(sent[0].text,/Pune|411001/);
+    assert.match(sent[0].text,/Customer: Test\nPhone: 0000000000\nDelivery: Test, Pune, 411001/);
+    assert.equal(sent[0].protect_content,true);
     assert.equal(JSON.parse(raw.prepare('SELECT doc FROM orders WHERE id=?').get(created.id).doc).orderStatus,'Cancelled');
 });

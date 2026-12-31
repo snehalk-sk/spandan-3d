@@ -47,10 +47,16 @@ async function alertOwner(db,row){
     }
 }
 async function sendOwner(token,chat_id,row,text){
+    const c=row;
+    const cleanField=value=>String(value||'').replace(/[\s\u202a-\u202e\u2066-\u2069]+/g,' ').trim();
+    const address=[c.address,c.city,c.state,c.pin_code,c.country].map(cleanField).filter(Boolean).join(', ');
+    const details=['Customer: '+(cleanField(c.customer_name)||'—'),'Phone: '+(cleanField(c.phone)||'—'),'Delivery: '+(address||'—')].join('\n');
+    const summary=text;
+    const alertText=(summary.length>3000?summary.slice(0,2999)+'…':summary)+'\n\n'+(details.length>1000?details.slice(0,999)+'…':details);
     const url='https://spandan-3d.onrender.com/admin?order='+encodeURIComponent(row.order_number);
     const response=await fetch('https://api.telegram.org/bot'+token+'/sendMessage',{
         method:'POST',redirect:'manual',signal:AbortSignal.timeout(8000),headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({chat_id,text,protect_content:true,reply_markup:{inline_keyboard:[[{text:'View order and delivery details',url}]]}})
+        body:JSON.stringify({chat_id,text:alertText,protect_content:true,link_preview_options:{is_disabled:true},reply_markup:{inline_keyboard:[[{text:'View order and delivery details',url}]]}})
     });
     return response.ok && (await response.json()).ok;
 }

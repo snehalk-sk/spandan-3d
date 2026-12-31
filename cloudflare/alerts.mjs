@@ -6,7 +6,13 @@ export async function notify(env,order,closed=false){
         closed==='failed'?'Closed after a failed payment':'No payment received',...lines,
         'Check for a later payment or new order before following up.']:
         ['Spandan | Paid ₹'+order.total,order.orderNumber,...lines];
-    return sendTelegram(env,message.join('\n'),{inline_keyboard:[[button]]});
+    const c=order.customer||{};
+    const cleanField=value=>String(value||'').replace(/[\s\u202a-\u202e\u2066-\u2069]+/g,' ').trim();
+    const address=[c.address,c.city,c.state,c.pinCode,c.country].map(cleanField).filter(Boolean).join(', ');
+    const details=['Customer: '+(cleanField(c.name)||'—'),'Phone: '+(cleanField(c.phone)||'—'),'Delivery: '+(address||'—')].join('\n');
+    const summary=message.join('\n');
+    const alertText=(summary.length>3000?summary.slice(0,2999)+'…':summary)+'\n\n'+(details.length>1000?details.slice(0,999)+'…':details);
+    return sendTelegram(env,alertText,{inline_keyboard:[[button]]});
 }
 export async function sendTelegram(env,text,reply_markup){
     const token=botToken(env), chat_id=env.TELEGRAM_CHAT_ID?.trim();
@@ -19,7 +25,7 @@ export async function sendTelegram(env,text,reply_markup){
             const response=await telegramFetch('https://api.telegram.org/bot'+token+'/sendMessage',4500,{
                 method:'POST',redirect:'manual',
                 headers:{'Content-Type':'application/json'},
-                body:JSON.stringify({chat_id,text,protect_content:true,reply_markup})
+                body:JSON.stringify({chat_id,text,protect_content:true,link_preview_options:{is_disabled:true},reply_markup})
             });
             if(response.ok&&(await response.json()).ok)return true;
             if(response.status<500&&response.status!==429)break;

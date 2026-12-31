@@ -181,3 +181,23 @@ test('Telegram uses manual redirects and never forwards the token or prints tran
     assert.equal(await checkDelivery(config),'Request error during getMe. No message sent.');
     assert.equal(calls,2);
 });
+
+test('closed checkout after failed attempt sends only one private alert and allows later confirmation',async t=>{
+    const {order:created}=await (await call('orders',order)).json();
+    const proof={orderId:created.id,receipt:created.orderNumber,gatewayOrder:'order_closed'};
+    const config={...env,TELEGRAM_BOT_TOKEN:'123:dummy',TELEGRAM_CHAT_ID:'456'};
+    raw.prepare('UPDATE orders SET razor=? WHERE id=?').run(proof.gatewayOrder,created.id);
+    let status='authorized';
+    const sent=[];
+    t.mock.method(globalThis,'fetch',async(url,opts)=>{
+        if(url.includes('api.telegram.org')){sent.push(JSON.parse(opts.body));return Response.json({ok:true})}
+        return Response.json({count:1,items:[{status,order_id:proof.gatewayOrder}]});
+    });
+    const close=()=>worker.fetch(new Request(origin+'/api/razorpay/dismiss',{method:'POST',
+        headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(proof)}),config);
+    await close();assert.equal(sent.length,0);
+    status='failed';await close();await close();
+    assert.equal(sent.length,1);assert.match(sent[0].text,/Closed after a failed payment/);
+    assert.doesNotMatch(sent[0].text,/Pune|411001/);
+    assert.equal(JSON.parse(raw.prepare('SELECT doc FROM orders WHERE id=?').get(created.id).doc).orderStatus,'Cancelled');
+});

@@ -105,6 +105,21 @@ async function payment(req,db,env,action,ctx){
         check(response.ok,'Payment provider unavailable. Please contact the store.',502);
         return response.json();
     };
+    if(action==='dismiss'){
+        check(row.razor && row.razor===data.gatewayOrder && order.orderNumber===data.receipt);
+        if(row.paid||order.orderStatus!=='Pending'||order.paymentStatus!=='Pending')return json({ignored:true});
+        const {items,count}=await call('orders/'+row.razor+'/payments');
+        if(!Array.isArray(items)||count!==items.length||
+            items.some(p=>p.order_id!==row.razor||p.status!=='failed'||p.captured))return json({ignored:true});
+        const changed=await db.prepare(`UPDATE orders SET doc=json_set(doc,'$.orderStatus','Cancelled','$.paymentStatus',?)
+            WHERE id=? AND paid IS NULL AND json_extract(doc,'$.orderStatus')='Pending'
+            AND json_extract(doc,'$.paymentStatus')='Pending'`).bind(items.length?'Failed':'Pending',id).run();
+        if(changed.meta.changes===1){
+            const task=notify(env,order,items.length?'failed':'unpaid').catch(()=>console.error('Checkout alert failed'));
+            if(ctx)ctx.waitUntil(task);else await task;
+        }
+        return json({success:true});
+    }
     if(action==='create-order'){
         check(!row.paid&&!row.razor,'Payment already started',409);
         const remote=await call('orders',{amount,currency:'INR',receipt:order.orderNumber});

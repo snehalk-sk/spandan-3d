@@ -57,3 +57,31 @@ test('paid order is updated once and sends a private dashboard link without addr
  assert.ok(sent[0].reply_markup.inline_keyboard[0][0].url.endsWith('/admin?order='+row.order_number));
  assert.ok(!JSON.stringify(sent).includes('Home'));
 });
+
+test('checkout close is private, idempotent and cannot cancel processing or captured payments',async t=>{
+ const original={...process.env};
+ t.after(()=>{for(const k of ['TELEGRAM_BOT_TOKEN','TELEGRAM_CHAT_ID'])if(original[k])process.env[k]=original[k];else delete process.env[k]});
+ process.env.TELEGRAM_BOT_TOKEN='123:dummy';process.env.TELEGRAM_CHAT_ID='456';
+ const sent=[];
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{sent.push(JSON.parse(opts.body));return Response.json({ok:true})});
+ const body={orderId:123,receipt:'SP-12345678-abcd-1234',gatewayOrder:'order_test'};
+ const row={id:123,order_number:body.receipt,gateway_order_id:body.gatewayOrder,total:499,items:[{name:'Idol',color:'Blue',quantity:1}],phone:'9999999999',address:'Private Street',order_status:'Pending',payment_status:'Pending',captured_payment_id:null,alert_claimed_at:null};
+ const db={from(){return {filters:[],update(v){this.patch=v;return this},select(){return this},eq(k,v){this.filters.push([k,v]);return this},is(k,v){return this.eq(k,v)},not(){return this},maybeSingle(){
+    if(this.filters.some(([k,v])=>row[k]!==v))return {data:null};
+    return {data:{...Object.assign(row,this.patch)}};
+ }}}};
+ const api=async()=>({count:0,items:[]});
+ await register.dismiss(db,api,{...body,gatewayOrder:'order_other'});
+ for(const status of ['authorized','captured','created','refunded']){
+    await register.dismiss(db,async()=>({count:1,items:[{status,order_id:body.gatewayOrder}]}),body);
+ }
+ assert.equal(row.order_status,'Pending');assert.equal(sent.length,0);
+ await Promise.all([register.dismiss(db,api,body),register.dismiss(db,api,body)]);
+ assert.equal(sent.length,1);assert.equal(row.order_status,'Cancelled');
+ assert.match(sent[0].text,/cancelled.*499/);assert.match(sent[0].text,/Blue/);
+ assert.doesNotMatch(JSON.stringify(sent),/Private Street|9999999999/);
+ await register.confirm(db,row,{id:'pay_later',amount:49900,currency:'INR',order_id:body.gatewayOrder,status:'captured',captured:true});
+ assert.equal(row.order_status,'Confirmed');assert.equal(row.payment_status,'Paid');
+ await register.dismiss(db,api,body);assert.equal(row.order_status,'Confirmed');
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(sent.length,2);assert.match(sent[1].text,/Paid/);
+});

@@ -1,8 +1,12 @@
-export async function notify(env,order){
-    const lines=order.items.map(i=>i.quantity+' × '+String(i.name).slice(0,90));
+export async function notify(env,order,closed=false){
+    const lines=order.items.map(i=>i.quantity+' × '+[i.name,i.color].filter(Boolean).join(' · ').slice(0,90));
     const button={text:'View order and delivery details',
         url:'https://spandan-3d.snehakhodade2005.workers.dev/server/admin/dashboard.html?order='+encodeURIComponent(order.orderNumber)};
-    return sendTelegram(env,['Spandan | Paid ₹'+order.total,order.orderNumber,...lines].join('\n'),{inline_keyboard:[[button]]});
+    const message=closed?['Spandan | Checkout cancelled · ₹'+order.total,order.orderNumber,
+        closed==='failed'?'Closed after a failed payment':'No payment received',...lines,
+        'Check for a later payment or new order before following up.']:
+        ['Spandan | Paid ₹'+order.total,order.orderNumber,...lines];
+    return sendTelegram(env,message.join('\n'),{inline_keyboard:[[button]]});
 }
 export async function sendTelegram(env,text,reply_markup){
     const token=botToken(env), chat_id=env.TELEGRAM_CHAT_ID?.trim();

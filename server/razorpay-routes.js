@@ -40,16 +40,43 @@ async function alertOwner(db,row){
         .eq('id',row.id).is('alert_claimed_at',null).not('captured_payment_id','is',null).select('id').maybeSingle());
     if(!claimed)return;
     const text=['Spandan | Paid ₹'+row.total,row.order_number,...row.items.map(i=>i.quantity+' × '+String(i.name).slice(0,90))].join('\n');
+    if(await sendOwner(token,chat_id,row,text)){
+        await result(db.from('orders').update({alert_sent_at:new Date().toISOString()}).eq('id',row.id));
+    }else{
+        await result(db.from('orders').update({alert_claimed_at:null}).eq('id',row.id));
+    }
+}
+async function sendOwner(token,chat_id,row,text){
     const url='https://spandan-3d.onrender.com/admin?order='+encodeURIComponent(row.order_number);
     const response=await fetch('https://api.telegram.org/bot'+token+'/sendMessage',{
         method:'POST',redirect:'manual',signal:AbortSignal.timeout(8000),headers:{'Content-Type':'application/json'},
         body:JSON.stringify({chat_id,text,protect_content:true,reply_markup:{inline_keyboard:[[{text:'View order and delivery details',url}]]}})
     });
-    if(response.ok&&(await response.json()).ok){
-        await result(db.from('orders').update({alert_sent_at:new Date().toISOString()}).eq('id',row.id));
-    }else{
-        await result(db.from('orders').update({alert_claimed_at:null}).eq('id',row.id));
-    }
+    return response.ok && (await response.json()).ok;
+}
+
+async function dismiss(db,api,body){
+    const {orderId,receipt,gatewayOrder}=body;
+    if(!Number.isSafeInteger(orderId)||!/^SP-[a-f0-9-]{18}$/.test(receipt)||
+        !/^order_[a-zA-Z0-9]+$/.test(gatewayOrder))fail('Invalid checkout');
+    const row=await result(db.from('orders').select('*').eq('id',orderId).maybeSingle());
+    if(!row||row.order_number!==receipt||row.gateway_order_id!==gatewayOrder||
+        row.captured_payment_id||row.order_status!=='Pending'||row.payment_status!=='Pending')return;
+    const {items,count}=await api('orders/'+gatewayOrder+'/payments');
+    if(!Array.isArray(items)||count!==items.length||
+        items.some(p=>p.order_id!==gatewayOrder||p.status!=='failed'||p.captured))return;
+    const changed=await result(db.from('orders').update({order_status:'Cancelled',
+        ...(items.length?{payment_status:'Failed'}:{}),updated_at:new Date().toISOString()})
+        .eq('id',row.id).eq('order_status','Pending').eq('payment_status','Pending')
+        .is('captured_payment_id',null).select('id').maybeSingle());
+    if(!changed)return;
+    const token=process.env.TELEGRAM_BOT_TOKEN?.trim(),chat=process.env.TELEGRAM_CHAT_ID?.trim();
+    if(!/^\d+:[\w-]+$/.test(token||'')||!/^\d+$/.test(chat||''))return;
+    const text=['Spandan | Checkout cancelled · ₹'+row.total,row.order_number,
+        items.length?'Closed after a failed payment':'No payment received',
+        ...row.items.map(i=>i.quantity+' × '+[i.name,i.color].filter(Boolean).join(' · ').slice(0,90)),
+        'Check for a later payment or new order before following up.'].join('\n');
+    if(!await sendOwner(token,chat,row,text))console.error('Checkout alert unconfirmed');
 }
 async function confirm(db,row,p){
     if(!validPayment(row,p))fail('Payment has not been confirmed yet. Please do not pay again.',409);
@@ -137,6 +164,10 @@ function register(app,db){
         if(!saved)fail('Payment already started',409);
         res.json({success:true,order:{id:remote.id,amount,currency:'INR'}});
     });
+    post('/api/razorpay/dismiss',async(req,res)=>{
+        await dismiss(db,api,req.body);
+        res.json({success:true});
+    });
     post('/api/razorpay/verify',async(req,res)=>{
         const {razorpay_payment_id:pid,razorpay_signature:sig,razorpay_order_id:rid,spandanOrderId:id}=req.body;
         if(!Number.isSafeInteger(Number(id))||typeof sig!=='string'||typeof pid!=='string')fail('Invalid payment');
@@ -172,4 +203,4 @@ function register(app,db){
     setTimeout(reconcile,10000).unref();
     setInterval(reconcile,5*60000).unref();
 }
-module.exports=Object.assign(register,{validProof,validPayment,priceItems,confirm});
+module.exports=Object.assign(register,{validProof,validPayment,priceItems,confirm,dismiss});

@@ -194,6 +194,7 @@
         throw new Error("Razorpay configuration unavailable.");
       }
 
+      let completed=false, dismissed=false;
       const options = {
         key: config.keyId,
         amount: paymentOrder.order.amount,
@@ -213,6 +214,7 @@
         },
 
         handler: async function (response) {
+          completed=true;
           button.textContent = "Verifying payment...";
 
           try {
@@ -269,12 +271,20 @@
         },
 
         modal: {
-          ondismiss: async function () {
+          ondismiss: function () {
+            if(completed||dismissed)return;
+            dismissed=true;
+            // Closing the modal is a signal only. The server checks payment state.
+            fetch(API_URL+'/api/razorpay/dismiss',{
+              method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({orderId:spandanOrder.id,receipt:spandanOrder.orderNumber,
+                gatewayOrder:paymentOrder.order.id})
+            }).catch(()=>console.warn('Checkout close could not be recorded.'));
             button.disabled = false;
             button.textContent = originalText;
 
             showStatus(
-              "Payment was cancelled. No order was confirmed.",
+              "Checkout closed. If you were charged, please contact us before trying again.",
               "error"
             );
           }

@@ -1227,7 +1227,7 @@
 
       <span>🇮🇳 Made in India</span>
 
-      <span>💳 Online or 50% advance COD</span>
+      <span>💳 Online payments only</span>
 
       <span>💬 WhatsApp support</span>
 
@@ -1588,7 +1588,7 @@
                 </h3>
 
                 <p>
-                  Both options use Razorpay for the online payment.
+                  Pay in full online using Razorpay.
                 </p>
 
               </div>
@@ -1596,15 +1596,7 @@
             </div>
 
 
-            <fieldset id="paymentPlans">
-              <legend>Choose how to pay</legend>
-              <label><input type="radio" name="paymentMethod" value="Razorpay" checked>
-                <span><strong>Pay in full online</strong><small id="fullAmount">Pay the full amount now</small></span>
-              </label>
-              <label><input type="radio" name="paymentMethod" value="COD50">
-                <span><strong>Cash on delivery · 50% advance</strong><small id="splitAmount">Pay half online now and half in cash on delivery</small></span>
-              </label>
-            </fieldset>
+            <input type="hidden" name="paymentMethod" value="Razorpay">
 
             <div class="payment-types">
 
@@ -1653,7 +1645,7 @@
 
             <div class="payment-notice">
 
-              For cash on delivery, your order is confirmed once the 50% advance is verified. Pay the balance in cash when your parcel arrives.
+              Choose UPI, card or another available payment method in Razorpay.
 
             </div>
 
@@ -1834,7 +1826,7 @@
   <script src="js/products.js"></script>
   <script src="js/main.js?v=20260907-2"></script>
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
-  <script src="js/checkout-razorpay.js?v=cod50-1"></script>
+  <script src="js/checkout-razorpay.js?v=online-2"></script>
 
 
   <script>

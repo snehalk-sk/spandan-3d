@@ -205,7 +205,10 @@ test('closed checkout after failed attempt sends only one private alert and allo
 });
 
 test('COD charges half and only an admin can settle the remaining cash after capture',async t=>{
- const {order:{id}}=await (await call('orders',{...order,paymentMethod:'COD50'})).json();
+ assert.equal((await call('orders',{...order,paymentMethod:'COD50'})).status,409);
+ // A pre-existing COD order can still complete.
+ const {order:{id}}=await (await call('orders',order)).json();
+ raw.prepare("UPDATE orders SET doc=json_set(doc,'$.paymentMethod','COD50') WHERE id=?").run(id);
  const settle=admin=>call('orders/'+id+'/payment',{paymentStatus:'Paid'},admin,'PATCH');
  const status=()=>JSON.parse(raw.prepare('SELECT doc FROM orders WHERE id=?').get(id).doc).paymentStatus;
  assert.equal((await settle(true)).status,409);

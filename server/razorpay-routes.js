@@ -142,6 +142,7 @@ function register(app,db){
     app.get('/api/razorpay/config',(req,res)=>ready?res.json({success:true,keyId}):res.status(503).json({success:false}));
     post('/api/orders',async(req,res,next)=>{
         const {customer,items,total}=req.body;
+        if(req.body.paymentMethod==='COD50')fail('COD is paused. Refresh checkout to pay online.',409);
         if(req.storeAdmin&&req.get('Origin')==='https://spandan-3d.onrender.com'&&req.body.customPrintId)return next();
         if(!customer||!Array.isArray(items)||!items.length||items.length>30)fail('Check customer and cart details');
         const field=(key,required=false)=>{

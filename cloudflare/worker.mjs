@@ -55,6 +55,7 @@ function razorpayConfig(env) {
 async function submit(req,db,env){
     check(!razorpayConfig(env).issues.length,'Online payment is not enabled. Please contact the store.',503);
     const input=await payload(req),customer={};
+    check(input.paymentMethod!=='COD50','COD is paused. Refresh checkout to pay online.',409);
     for(const key of ['firstName','lastName','phone','email','address','city','pinCode','state','country']){
         customer[key]=clean(String(input.customer?.[key]??'').replace(/[\r\n]/g,' '));
     }

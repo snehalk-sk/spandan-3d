@@ -82,7 +82,7 @@
         0
       );
 
-      const shipping=shippingCost(subtotal),total=Math.round((subtotal+shipping)*100)/100;
+      const shipping=0,total=Math.round(subtotal*100)/100;
       const cod=fd.get("paymentMethod")==="COD50";
       if(plans)plans.disabled=true;
       const paise=Math.round(total*100), now=cod?Math.ceil(paise/2):paise;

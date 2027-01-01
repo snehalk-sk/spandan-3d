@@ -1,7 +1,6 @@
 const {createHmac,timingSafeEqual,randomUUID}=require('node:crypto');
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{storeStatus:status})};
 const trackingPhone=value=>String(value??'').replace(/[ ()-]/g,'').replace(/^\+?91(?=\d{10}$)/,'');
-function shippingFor(amount){return amount>99900?0:99;}
 function priceItems(items,products,total){
     const count=new Map();
     const lines=items.map(item=>{
@@ -20,7 +19,7 @@ function priceItems(items,products,total){
         return {id:p.id,name:p.name,quantity:qty,color,price:price/100,subtotal:price*qty/100};
     });
     const amount=lines.reduce((sum,i)=>sum+Math.round(i.subtotal*100),0);
-    if(!Number.isSafeInteger(amount)||amount<=0||amount+shippingFor(amount)*100!==Math.round(Number(total)*100))fail('Please refresh your cart',409);
+    if(!Number.isSafeInteger(amount)||amount<=0||amount!==Math.round(Number(total)*100))fail('Please refresh your cart',409);
     return lines;
 }
 function charge(row){
@@ -167,11 +166,10 @@ function register(app,db){
         const products=await result(db.from('products').select('id,name,price,stock,colors,published').in('id',ids));
         const lines=priceItems(items,products,total);
         const value=lines.reduce((sum,i)=>sum+Math.round(i.subtotal*100),0)/100;
-        const shipping=shippingFor(Math.round(value*100));
         const row=await result(db.from('orders').insert({
             created_at:new Date().toISOString(),updated_at:new Date().toISOString(),order_number:'SP-'+randomUUID().slice(0,18),customer_name:field('name',true),phone:field('phone',true),
             email:field('email'),address:field('address',true),city:field('city',true),pin_code:field('pinCode',true),
-            state:field('state'),country:field('country')||'India',items:lines,subtotal:value,shipping,total:(Math.round(value*100)+shipping*100)/100,
+            state:field('state'),country:field('country')||'India',items:lines,subtotal:value,shipping:0,total:value,
             payment_method:req.body.paymentMethod==='COD50'?'COD50':'Razorpay',payment_status:'Pending',order_status:'Pending',order_type:'Product'
         }).select('id,order_number').single());
         res.json({success:true,order:{id:row.id,orderNumber:row.order_number}});

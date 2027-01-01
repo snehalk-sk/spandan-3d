@@ -860,6 +860,7 @@ function cardHTML(product) {
 
                 <!-- STOCK -->
 
+                <div style="color:#075e45;font-size:14px;font-weight:600;margin:5px 0 10px">Free Delivery</div>
                 ${stockHTML}
 
 
@@ -1398,9 +1399,9 @@ function renderCartPage() {
 
             subtotalElement.textContent =
                 money(subtotal);
-            const fee=shippingCost(subtotal);
-            $("#cartShipping").textContent=subtotal?(fee?money(fee):"Free"):"—";
-            $("#cartGrand").textContent=money(subtotal+fee);
+
+            $("#cartShipping").textContent=subtotal?"FREE":"—";
+            $("#cartGrand").textContent=money(subtotal);
 
         }
 
@@ -1501,9 +1502,6 @@ function renderCartPage() {
 // CHECKOUT PAGE
 // =====================================================
 
-function shippingCost(subtotal){
-    return subtotal>0 && Math.round(subtotal*100)<=99900?99:0;
-}
 function checkoutSelection(){
     if(!cartCatalogReady)return [];
     const params=new URLSearchParams(location.search);
@@ -1586,12 +1584,12 @@ function renderCheckout() {
 
     if (totalElement) {
 
-        const fee=shippingCost(total);
-        $("#checkoutShipping").textContent=total?(fee?money(fee):"Free"):"—";
+
+        $("#checkoutShipping").textContent=total?"FREE":"—";
         $("#checkoutSubtotal").textContent=money(total);
-        totalElement.textContent=money(total+fee);
+        totalElement.textContent=money(total);
         const pay=$("#payNowBtn");
-        if(pay && !pay.disabled && total)pay.textContent="Pay "+money(total+fee)+" securely →";
+        if(pay && !pay.disabled && total)pay.textContent="Pay "+money(total)+" securely →";
 
     }
 
@@ -2314,6 +2312,7 @@ function renderProductPage() {
                 </div>
 
 
+                <div style="color:#075e45;font-size:14px;font-weight:600;margin:5px 0 10px">Free Delivery</div>
                 ${stockHTML}
 
 
@@ -2394,7 +2393,7 @@ function renderProductPage() {
                 </button>
 
 
-                <p style="color:#12533f;margin:14px 0;font-size:15px">₹99 shipping · Free above ₹999</p>
+
                 ${product.shippingInfo?'<p style="line-height:1.6">'+escapeHTML(product.shippingInfo)+'</p>':''}
                 <a style="display:inline-block;color:#075e45;margin:12px 0;text-decoration:underline" href="https://wa.me/917218571462?text=${encodeURIComponent('Hi Spandan, I have a question about '+product.name+' '+location.origin+'/product.html?id='+product.id)}">Ask about this product on WhatsApp ↗</a>
                 ${customizationHTML}

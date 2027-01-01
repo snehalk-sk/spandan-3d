@@ -81,10 +81,10 @@ async function submit(req,db,env){
         amount+=subtotal;
         items.push({id,quantity,name:p.name,price:p.price,color,subtotal:subtotal/100});
     }
-    const shipping=amount>99900?0:99;
-    check(Number.isSafeInteger(amount)&&amount>0&&amount+shipping*100===Math.round(input.total*100),'Prices changed. Refresh your cart.',409);
+    const shipping=0;
+    check(Number.isSafeInteger(amount)&&amount>0&&amount===Math.round(input.total*100),'Prices changed. Refresh your cart.',409);
     const id=uuid(), orderNumber='SP-'+id.slice(0,18);
-    const order={id,orderNumber,customer,items,subtotal:amount/100,shipping,total:(amount+shipping*100)/100,
+    const order={id,orderNumber,customer,items,subtotal:amount/100,shipping,total:amount/100,
         paymentMethod:input.paymentMethod==='COD50'?'COD50':'Razorpay',paymentStatus:'Pending',orderStatus:'Pending',orderType:'Product',createdAt:now()};
     await db.prepare('INSERT INTO orders(id,doc) VALUES(?,?)').bind(id,JSON.stringify(order)).run();
     return json({success:true,order:{id,orderNumber}});

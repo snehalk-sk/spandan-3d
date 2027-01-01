@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../js/main.js'), 'utf8');
 const loader = source.slice(source.indexOf('function productRequestPath()'), source.indexOf('// SAVE CART'));
-const full = 'spandan-products-v2:/api/products?public=1';
+const full = 'spandan-products-v3:/api/products?public=1';
 function setup(pathname, responses = [], age = 0) {
     const data = Array.from({length: 9}, (_, id) => ({id, published: id !== 1}));
     const ctx = vm.createContext({

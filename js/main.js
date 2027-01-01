@@ -327,7 +327,7 @@ function productRequestPath() {
     if (path.endsWith('/') || path.endsWith('/index.html')) return '/api/products?public=1&limit=6';
     return '/api/products?public=1';
 }
-const productCacheKey = 'spandan-products-v2:' + productRequestPath();
+const productCacheKey = 'spandan-products-v3:' + productRequestPath();
 const transactionalPage = /(?:cart|checkout)\.html$/.test(location.pathname);
 function restoreProducts() {
     if (transactionalPage) return false;
@@ -336,7 +336,7 @@ function restoreProducts() {
     // A complete shop response can also serve the homepage and individual items.
     // Never use a partial response as the full catalogue.
     const candidates = [];
-    for (const key of new Set([productCacheKey, 'spandan-products-v2:' + fullPath])) {
+    for (const key of new Set([productCacheKey, 'spandan-products-v3:' + fullPath])) {
         try {
             const saved = JSON.parse(sessionStorage.getItem(key));
             if (!Number.isFinite(saved?.time) || Date.now() - saved.time > 300000 ||
@@ -363,7 +363,7 @@ async function requestProducts() {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), timeout);
         try {
-            const response = await fetch(API_URL + productRequestPath(), {signal: controller.signal});
+            const response = await fetch(API_URL + productRequestPath(), {signal: controller.signal, cache: 'no-store'});
             if (response.ok) return await response.json();
             if (response.status < 500 || attempt === 1) {
                 throw new Error('Catalogue returned HTTP ' + response.status);
@@ -1010,7 +1010,7 @@ function renderDataLists() {
 // SHOP PAGE
 // =====================================================
 
-let shopEvents;
+let shopEvents, redrawShop;
 function renderShop() {
     shopEvents?.abort();
     shopEvents = new AbortController();
@@ -1140,6 +1140,7 @@ function renderShop() {
     }
 
 
+    redrawShop = drawShop;
     setActive();
 
     drawShop();
@@ -3029,6 +3030,8 @@ async function startWebsite() {
     document.removeEventListener('click', markInteraction);
     if (loaded) {
         if (!cached || !interacted) renderProductViews();
+        else if (redrawShop) redrawShop();
+        else if (document.querySelector('[data-product-list]')) renderDataLists();
         status.remove();
     } else {
         const cartHolder = transactionalPage && document.querySelector('#cartPageItems, #checkoutItems');
@@ -3042,4 +3045,20 @@ async function startWebsite() {
         status.append(retry);
     }
 }
-startWebsite();
+let catalogueBusy = true;
+async function refreshCatalogue() {
+    if (catalogueBusy || document.hidden || transactionalPage ||
+        !document.querySelector('#shopProducts, [data-product-list]')) return;
+    catalogueBusy = true;
+    try {
+        if (await loadProductsFromBackend()) {
+            if (redrawShop) redrawShop();
+            else renderShop();
+            renderDataLists();
+            document.querySelector('.load-status')?.remove();
+        }
+    } finally { catalogueBusy = false; }
+}
+document.addEventListener('visibilitychange', refreshCatalogue);
+document.defaultView?.addEventListener('pageshow', event => { if (event.persisted) refreshCatalogue(); });
+startWebsite().finally(() => { catalogueBusy = false; });

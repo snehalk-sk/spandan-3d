@@ -5,7 +5,7 @@ function access(req,res,next){
     const path=req.path;
     const read=['GET','HEAD'].includes(req.method);
     const publicRead=read&&['/','/api/site-images','/api/razorpay/config'].includes(path);
-    const publicWrite=req.method==='POST'&&['/api/orders','/api/razorpay/create-order','/api/razorpay/verify','/api/razorpay/dismiss'].includes(path);
+    const publicWrite=req.method==='POST'&&['/api/track','/api/orders','/api/razorpay/create-order','/api/razorpay/verify','/api/razorpay/dismiss'].includes(path);
     const password=process.env.ADMIN_PASSWORD;
     const configured=password?.length>=16;
     req.storeAdmin=!!configured&&timingSafeEqual(digest(req.get('Authorization')||''),digest('Basic '+Buffer.from('admin:'+password).toString('base64')));

@@ -40,7 +40,7 @@ test('admin upload and media round trip',async()=>{
     const {mainImage}=await (await call('products/upload',data,true)).json();
     assert.equal(await (await call(mainImage.slice(5))).text(),'test');
 });
-const order={customer:{firstName:'Test',address:'Test',city:'Pune',phone:'0000000000',pinCode:'411001'},items:[{id:1,quantity:1,color:product.colors[0]}],total:499};
+const order={customer:{firstName:'Test',address:'Test',city:'Pune',phone:'0000000000',pinCode:'411001'},items:[{id:1,quantity:1,color:product.colors[0]}],total:598};
 test('reject stale totals and invalid variants',async()=>{
     assert.equal((await call('orders',{...order,total:1})).status,409);
     assert.equal((await call('orders',{...order,items:[{id:1,quantity:1,color:'invalid'}]})).status,400);
@@ -49,7 +49,7 @@ test('only a matching captured payment updates stock, once',async t=>{
     const r=await call('orders',order);
     const {order:{id}}=await r.json();
     t.mock.method(globalThis,'fetch',async url=>Response.json(url.endsWith('orders')?
-        {id:'order_xyz',amount:49900,currency:'INR'}:{order_id:'order_xyz',amount:49900,currency:'INR',status:'captured'}));
+        {id:'order_xyz',amount:59800,currency:'INR'}:{order_id:'order_xyz',amount:59800,currency:'INR',status:'captured'}));
     assert.equal((await call('razorpay/create-order',{orderId:id})).status,200);
     const proof={spandanOrderId:id,razorpay_order_id:'order_xyz',razorpay_payment_id:'pay_abc',razorpay_signature:'0'.repeat(64)};
     assert.equal((await call('razorpay/verify',proof)).status,403);
@@ -90,17 +90,17 @@ test('signed payment webhook alerts once, without customer data',async t=>{
         const sig=createHmac('sha256',valid?config.RAZORPAY_WEBHOOK_SECRET:'wrong').update(body).digest('hex');
         return worker.fetch(new Request(origin+'/api/razorpay/webhook',{method:'POST',body,headers:{'X-Razorpay-Signature':sig}}),config);
     };
-    assert.equal((await hook(49900,false)).status,403);
+    assert.equal((await hook(59800,false)).status,403);
     assert.equal((await hook(1)).status,400);
     assert.equal(sent.length,0);
-    for(let i=0;i<2;i++)assert.equal((await hook(49900)).status,200);
+    for(let i=0;i<2;i++)assert.equal((await hook(59800)).status,200);
     assert.equal(sent.length,1);
     assert.equal(sent[0].chat_id,'456');
     const link=new URL(sent[0].reply_markup.inline_keyboard[0][0].url);
     assert.equal(link.pathname,'/server/admin/dashboard.html');
     assert.equal(link.searchParams.get('order'),JSON.parse(raw.prepare('SELECT doc FROM orders WHERE id=?').get(id).doc).orderNumber);
     assert.equal((await worker.fetch(new Request(link),env)).status,401);
-    assert.match(sent[0].text,/₹499/);
+    assert.match(sent[0].text,/₹598/);
     assert.match(sent[0].text,/Customer: Test\nPhone: 0000000000\nDelivery: Test, Pune, 411001/);
     assert.equal(sent[0].protect_content,true);
 });
@@ -215,19 +215,29 @@ test('COD charges half and only an admin can settle the remaining cash after cap
  let amount=1;
  t.mock.method(globalThis,'fetch',async(url,opts)=>{
    if(url.endsWith('/orders')){
-     assert.equal(JSON.parse(opts.body).amount,24950);
-     return Response.json({id:'order_cod',amount:24950,currency:'INR'});
+     assert.equal(JSON.parse(opts.body).amount,29900);
+     return Response.json({id:'order_cod',amount:29900,currency:'INR'});
    }
    return Response.json({order_id:'order_cod',amount,currency:'INR',status:'captured'});
  });
  assert.equal((await call('razorpay/create-order',{orderId:id,amount:1})).status,200);
  const proof={spandanOrderId:id,razorpay_order_id:'order_cod',razorpay_payment_id:'pay_cod',razorpay_signature:createHmac('sha256',env.RAZORPAY_KEY_SECRET).update('order_cod|pay_cod').digest('hex')};
  assert.equal((await call('razorpay/verify',proof)).status,409);
- amount=24950;
+ amount=29900;
  assert.equal((await call('razorpay/verify',proof)).status,200);
  assert.equal(status(),'Part paid');
  assert.equal((await settle(false)).status,403);
  assert.equal((await settle(true)).status,200);
  assert.equal(status(),'Paid');
  assert.equal((await settle(true)).status,409);
+});
+
+test('track requires matching phone and returns only status, totals include shipping',async()=>{
+ const {order:created}=await (await call('orders',order)).json();
+ const saved=JSON.parse(raw.prepare('SELECT doc FROM orders WHERE id=?').get(created.id).doc);
+ assert.deepEqual([saved.subtotal,saved.shipping,saved.total],[499,99,598]);
+ const data={orderNumber:created.orderNumber,phone:'+91 00000 00000'};
+ assert.equal((await call('track',{...data,phone:'1111111111'})).status,404);
+ assert.deepEqual(await (await call('track',data)).json(),{paymentStatus:'Pending',orderStatus:'Pending'});
+ assert.equal((await call('orders',{...order,total:499})).status,409);
 });

@@ -27,10 +27,14 @@ test('private data and writes require login, checkout remains public',()=>{
 test('server calculates prices and aggregates quantities',()=>{
  const line={id:1,price:1,quantity:2,color:'Blue'};
  const products=[{id:1,name:'Item',price:499,stock:3,colors:['Blue']}];
- assert.equal(priceItems([line],products,998)[0].price,499);
+ assert.equal(priceItems([line],products,1097)[0].price,499);
+ assert.throws(()=>priceItems([line],products,998));
+ for(const [price,total] of [[999,1098],[999.01,999.01],[1000,1000]]){
+    assert.equal(priceItems([{...line,quantity:1}],[{...products[0],price}],total)[0].price,price);
+ }
  assert.throws(()=>priceItems([line],products,2));
  assert.throws(()=>priceItems([line,line],products,1996));
- assert.throws(()=>priceItems([{...line,color:'Green'}],products,998));
+ assert.throws(()=>priceItems([{...line,color:'Green'}],products,1097));
 });
 test('only matching captured INR payments with valid proof can confirm',()=>{
  const row={gateway_order_id:'order_x',total:499};

@@ -10,7 +10,7 @@ for(const path of [...await files('.',/\.html$/), ...await files('css',/\.css$/)
     await mkdir(out+path.slice(0,path.lastIndexOf('/')),{recursive:true});
     if(/\.(webp|png)$/.test(path)) {await copyFile(path,out+path);continue}
     let body=(await readFile(path,'utf8')).replaceAll('https://spandan-3d.onrender.com','');
-    if(path.endsWith('.html')) body=body.replace(/src="js\/main\.js(?:\?[^"]*)?"/g,'src="js/main.js?v=store-20270101"');
+    if(path.endsWith('.html')) body=body.replace(/src="js\/main\.js(?:\?[^"]*)?"/g,'src="js/main.js?v=store-shipping-1"');
     if(path==='js/site-images.js'){
         body=body.replace(/if \(!photo.*continue;/,"if (!photo?.url || !(photo.url.startsWith('/media/') || photo.url.startsWith('/api/media/'))) continue;");
     }

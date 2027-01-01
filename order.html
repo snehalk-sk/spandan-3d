@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Track your order · Spandan Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf8ef;color:#153e30;font:16px/1.55 system-ui,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;padding:12px 6vw;border-bottom:1px solid #dedfcf}
+header img{display:block;width:80px;height:74px;object-fit:contain}a{color:#075740;font-weight:600}
+main{width:min(92%,570px);margin:6vh auto}section{background:#fffefa;border-radius:22px;border:1px solid #dedfcf;padding:clamp(20px,5vw,42px);margin-bottom:22px}
+h1,h2{font:normal clamp(30px,6vw,42px)/1.12 Georgia,serif;letter-spacing:-.03em;margin:12px 0}h2{font-size:27px}
+small{letter-spacing:.16em;font-size:11px;font-weight:700}label{display:block;font-weight:600;margin:18px 0 6px}
+input,button{padding:14px;width:100%;border-radius:10px;border:1px solid #bac9bf;font:inherit;color:inherit}
+button{margin:22px 0 0;background:#064e39;color:white;font-weight:600;cursor:pointer}
+#result:not(:empty),#number{padding:15px;background:#eaf2e9;border-radius:12px;white-space:pre-line;overflow-wrap:anywhere}
+#number{font-weight:650;user-select:all}.row{display:flex;justify-content:space-between;padding:8px 0;gap:20px;overflow-wrap:anywhere}
+.row:last-child{font-weight:bold;border-top:1px solid #dedfcf}footer{text-align:center;font-size:14px}
+</style></head>
+<body>
+<header><a href="index.html"><img src="file_00000000771081f886f7aafe8f94155b-Photoroom.png" alt="Spandan Studio"></a><a href="shop.html">Continue shopping →</a></header>
+<main>
+<section id="receipt" hidden>
+<small>PAYMENT RECEIVED</small><h1>Thank you for your order.</h1>
+<p>Save this order number to track your delivery.</p><p id="number"></p>
+<div id="items"></div><p id="destination"></p>
+<div id="prices"></div>
+</section>
+<section>
+<small>SPANDAN STUDIO</small><h2>Track your order</h2>
+<form id="tracking">
+<label for="ref">Order number</label><input id="ref" placeholder="SP-…" required maxlength="32" spellcheck="false" autocapitalize="none">
+<label for="phone">Phone number used at checkout</label><input type="tel" id="phone" required autocomplete="tel" maxlength="20" placeholder="10-digit mobile number">
+<button>Check status</button></form>
+<p id="result" role="status" aria-live="polite"></p>
+</section>
+<footer>Need help? <a href="https://wa.me/917218571462">Contact Spandan on WhatsApp</a></footer></main>
+<script>
+const el=id=>document.getElementById(id);
+function row(parent,label,value){
+ const line=document.createElement('div');line.className='row';
+ for(const text of [label,value]){const span=document.createElement('span');span.textContent=text;line.append(span)}
+ el(parent).append(line);
+}
+const rupees=n=>'₹'+Number(n).toLocaleString('en-IN',{maximumFractionDigits:2});
+if(location.hash==='#confirmed'){
+ try{
+  const r=JSON.parse(sessionStorage.getItem('spandan-receipt'));
+  if(r?.number){
+   el('number').textContent=el('ref').value=r.number;
+   for(const [q,name,color] of r.items)row('items',[name,color].filter(Boolean).join(' · '),'× '+q);
+   el('destination').textContent='Delivery to '+r.city+' · '+r.pinCode;
+   row('prices','Subtotal',rupees(r.subtotal));row('prices','Shipping',r.shipping?rupees(r.shipping):'Free');row('prices','Total paid',rupees(r.total));
+   document.title='Order confirmed · Spandan Studio';
+   el('receipt').hidden=false;
+  }
+ }catch{}
+}
+el('tracking').onsubmit=async event=>{
+ event.preventDefault();
+ const button=event.target.querySelector('button'),out=el('result');
+ const orderNumber=el('ref').value.trim().toLowerCase().replace(/^sp-/,'SP-'),phone=el('phone').value.trim();
+ button.disabled=true;out.textContent='Checking your order…';
+ try{
+  const response=await fetch('https://spandan-3d.onrender.com/api/track',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({orderNumber,phone}),signal:AbortSignal.timeout(30000)});
+  if(response.status===404){out.textContent='Check the order number and checkout phone number.';return}
+  if(!response.ok)throw Error();
+  const data=await response.json();
+  out.textContent='Order · '+data.orderStatus+'\nPayment · '+data.paymentStatus;
+ }catch{out.textContent='Status is temporarily unavailable. Please try again or contact us on WhatsApp.'}
+ finally{button.disabled=false}
+};
+</script></body></html>

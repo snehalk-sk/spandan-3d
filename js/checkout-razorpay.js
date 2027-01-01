@@ -13,54 +13,7 @@
     status.className = `order-status show ${type}`;
   }
 
-  function getCart() {
-
-    try {
-      if (typeof cartItems === "function") {
-        const items = cartItems();
-
-        if (Array.isArray(items) && items.length) {
-          return items;
-        }
-      }
-    } catch (error) {
-      console.warn("cartItems failed:", error);
-    }
-
-    try {
-      const raw = JSON.parse(
-        localStorage.getItem("spandan-cart") || "{}"
-      );
-
-      if (
-        raw &&
-        typeof raw === "object" &&
-        typeof products !== "undefined" &&
-        Array.isArray(products)
-      ) {
-        return Object.entries(raw)
-          .map(([id, quantity]) => {
-
-            const product = products.find(
-              item => String(item.id) === String(id)
-            );
-
-            if (!product) return null;
-
-            return {
-              ...product,
-              qty: Number(quantity) || 1,
-              quantity: Number(quantity) || 1
-            };
-          })
-          .filter(Boolean);
-      }
-    } catch (error) {
-      console.warn("Stored cart failed:", error);
-    }
-
-    return [];
-  }
+  function getCart(){return checkoutSelection();}
 
   function price(item) {
     return Number(item.price ?? item.salePrice ?? item.productPrice ?? 0);
@@ -124,11 +77,12 @@
       const state = String(fd.get("state") || "").trim();
       const country = String(fd.get("country") || "India").trim();
 
-      const total = cart.reduce(
+      const subtotal = cart.reduce(
         (sum, item) => sum + price(item) * qty(item),
         0
       );
 
+      const shipping=shippingCost(subtotal),total=Math.round((subtotal+shipping)*100)/100;
       const cod=fd.get("paymentMethod")==="COD50";
       if(plans)plans.disabled=true;
       const paise=Math.round(total*100), now=cod?Math.ceil(paise/2):paise;
@@ -155,8 +109,8 @@
           subtotal: price(item) * qty(item)
         })),
 
-        subtotal: total,
-        shipping: 0,
+        subtotal,
+        shipping,
         total,
         paymentMethod: cod?"COD50":"Razorpay",
         paymentStatus: "Pending",
@@ -279,18 +233,20 @@
             "success"
           );
 
-          localStorage.removeItem("spandan-cart");
-          localStorage.removeItem("cart");
-          localStorage.removeItem("spandanCart");
-          localStorage.removeItem("spandan3dCart");
-
-          button.textContent = "Payment Successful ✓";
-          button.disabled = true;
-
-          if(cod){plans.disabled=true;button.textContent="Advance paid · "+money(paise-now)+" due on delivery";return;}
-          setTimeout(() => {
-            window.location.href = "index.html";
-          }, 2500);
+          try {
+            if(!new URLSearchParams(location.search).has("buy"))localStorage.removeItem("spandan-cart");
+          } catch {}
+          button.disabled=true;
+          button.textContent="Payment received";
+          try {
+            sessionStorage.setItem("spandan-receipt",JSON.stringify({
+              number:spandanOrder.orderNumber,subtotal,shipping,total,city,pinCode,
+              items:orderData.items.map(i=>[i.quantity,i.name,i.color])
+            }));
+            location.replace("order.html#confirmed");
+          } catch {
+            showStatus("Payment received. Save order number "+spandanOrder.orderNumber+" for tracking.","success");
+          }
           } catch {
             showStatus("Payment confirmation pending for "+spandanOrder.orderNumber+". Please do not pay again. Contact Spandan with this order number.", "error");
             button.textContent="Confirmation pending";

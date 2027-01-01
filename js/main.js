@@ -1398,6 +1398,9 @@ function renderCartPage() {
 
             subtotalElement.textContent =
                 money(subtotal);
+            const fee=shippingCost(subtotal);
+            $("#cartShipping").textContent=subtotal?(fee?money(fee):"Free"):"—";
+            $("#cartGrand").textContent=money(subtotal+fee);
 
         }
 
@@ -1498,6 +1501,19 @@ function renderCartPage() {
 // CHECKOUT PAGE
 // =====================================================
 
+function shippingCost(subtotal){
+    return subtotal>0 && Math.round(subtotal*100)<=99900?99:0;
+}
+function checkoutSelection(){
+    if(!cartCatalogReady)return [];
+    const params=new URLSearchParams(location.search);
+    if(!params.has("buy"))return cartItems();
+    const item=products.find(p=>String(p.id)===params.get("buy"));
+    const qty=Number(params.get("qty")),color=params.get("color")||"";
+    if(!item||!Number.isInteger(qty)||qty<1||qty>99||(item.stock>0&&qty>item.stock)||
+        (item.colors.length?!item.colors.includes(color):!!color))return [];
+    return [{...item,color,qty}];
+}
 function renderCheckout() {
 
     const wrapper =
@@ -1509,10 +1525,11 @@ function renderCheckout() {
     }
 
 
-    const items =
-        cartItems();
-
-
+    const items = checkoutSelection();
+    if(new URLSearchParams(location.search).has("buy")){
+        const link=document.querySelector('a[href="cart.html"].edit-cart, .summary-header a[href="cart.html"]');
+        if(link)link.textContent="Saved cart";
+    }
     wrapper.innerHTML =
         items.length
 
@@ -1569,8 +1586,12 @@ function renderCheckout() {
 
     if (totalElement) {
 
-        totalElement.textContent =
-            money(total);
+        const fee=shippingCost(total);
+        $("#checkoutShipping").textContent=total?(fee?money(fee):"Free"):"—";
+        $("#checkoutSubtotal").textContent=money(total);
+        totalElement.textContent=money(total+fee);
+        const pay=$("#payNowBtn");
+        if(pay && !pay.disabled && total)pay.textContent="Pay "+money(total+fee)+" securely →";
 
     }
 
@@ -2373,6 +2394,9 @@ function renderProductPage() {
                 </button>
 
 
+                <p style="color:#12533f;margin:14px 0;font-size:15px">₹99 shipping · Free above ₹999</p>
+                ${product.shippingInfo?'<p style="line-height:1.6">'+escapeHTML(product.shippingInfo)+'</p>':''}
+                <a style="display:inline-block;color:#075e45;margin:12px 0;text-decoration:underline" href="https://wa.me/917218571462?text=${encodeURIComponent('Hi Spandan, I have a question about '+product.name+' '+location.origin+'/product.html?id='+product.id)}">Ask about this product on WhatsApp ↗</a>
                 ${customizationHTML}
 
 
@@ -2419,7 +2443,7 @@ function renderProductPage() {
                 </div>
 
 
-                ${shippingHTML}
+
 
                 ${careHTML}
 
@@ -2712,20 +2736,12 @@ function renderProductPage() {
                         .buyNow;
 
 
-                const added =
-                    addToCart(
-                        productId,
-                        currentQuantity(),
-                        holder.querySelector("#productColor")?.value || ""
-                    );
-
-
-                if (added) {
-
-                    window.location.href =
-                        "checkout.html";
-
+                const color=holder.querySelector("#productColor")?.value || "";
+                if(product.colors.length && !product.colors.includes(color)){
+                    toast("Please choose a colour first");return;
                 }
+                const params=new URLSearchParams({buy:productId,qty:String(Math.floor(currentQuantity())),color});
+                window.location.href="checkout.html?"+params;
 
             }
         );

@@ -81,9 +81,10 @@ async function submit(req,db,env){
         amount+=subtotal;
         items.push({id,quantity,name:p.name,price:p.price,color,subtotal:subtotal/100});
     }
-    check(Number.isSafeInteger(amount)&&amount>0&&amount===Math.round(input.total*100),'Prices changed. Refresh your cart.',409);
+    const shipping=amount>99900?0:99;
+    check(Number.isSafeInteger(amount)&&amount>0&&amount+shipping*100===Math.round(input.total*100),'Prices changed. Refresh your cart.',409);
     const id=uuid(), orderNumber='SP-'+id.slice(0,18);
-    const order={id,orderNumber,customer,items,subtotal:amount/100,shipping:0,total:amount/100,
+    const order={id,orderNumber,customer,items,subtotal:amount/100,shipping,total:(amount+shipping*100)/100,
         paymentMethod:input.paymentMethod==='COD50'?'COD50':'Razorpay',paymentStatus:'Pending',orderStatus:'Pending',orderType:'Product',createdAt:now()};
     await db.prepare('INSERT INTO orders(id,doc) VALUES(?,?)').bind(id,JSON.stringify(order)).run();
     return json({success:true,order:{id,orderNumber}});
@@ -173,11 +174,21 @@ async function webhook(req,env,ctx){
     return confirmPayment(env,ctx,row.id,p.id,order);
 }
 
+const trackingPhone=value=>String(value??'').replace(/[ ()-]/g,'').replace(/^\+?91(?=\d{10}$)/,'');
 async function route(req,env,ctx){
     const url=new URL(req.url), db=env.DB, path=url.pathname, method=req.method;
     if(path==='/api/razorpay/webhook')return webhook(req,env,ctx);
     const get=method==='GET';
     if(!get)check(req.headers.get('Origin')===url.origin,'Invalid origin',403);
+    if(path==='/api/track'&&method==='POST'){
+        const input=await payload(req);
+        const number=String(input.orderNumber||'').trim(),phone=trackingPhone(input.phone);
+        const missing='Check the order number and checkout phone number.';
+        check(/^SP-[a-f0-9-]{18}$/.test(number)&&/^\d{10}$/.test(phone),missing,404);
+        const row=await db.prepare("SELECT json_extract(doc,'$.customer.phone') phone,json_extract(doc,'$.paymentStatus') paymentStatus,json_extract(doc,'$.orderStatus') orderStatus FROM orders WHERE json_extract(doc,'$.orderNumber')=? LIMIT 1").bind(number).first();
+        check(row&&trackingPhone(row.phone)===phone,missing,404);
+        return json({orderStatus:row.orderStatus,paymentStatus:row.paymentStatus});
+    }
     if(path==='/')return env.ASSETS.fetch(new Request(new URL('/index.html',url),req));
     const [,,resource,id,action]=path.split('/');
     const admin=await isAdmin(req,env);

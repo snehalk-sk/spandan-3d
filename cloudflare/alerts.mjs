@@ -4,7 +4,8 @@ export async function notify(env,order,closed=false){
         url:'https://spandan-3d.snehakhodade2005.workers.dev/server/admin/dashboard.html?order='+encodeURIComponent(order.orderNumber)};
     const cod=order.paymentMethod==='COD50',paise=Math.round(order.total*100);
     const headline=cod?'Spandan | COD · Total ₹'+order.total+'\nAdvance received ₹'+(Math.ceil(paise/2)/100).toFixed(2)+' · Collect ₹'+(Math.floor(paise/2)/100).toFixed(2)+' on delivery':'Spandan | Paid ₹'+order.total;
-    const message=closed?['Spandan | Checkout cancelled · ₹'+order.total+(cod?' · COD advance unpaid':''),order.orderNumber,
+    const message=closed==='pending'?['Spandan | Payment pending · ₹'+order.total,order.orderNumber,
+        'Checkout may still be open. Check payment and newer orders before following up.',...lines]:closed?['Spandan | Checkout cancelled · ₹'+order.total+(cod?' · COD advance unpaid':''),order.orderNumber,
         closed==='failed'?'Closed after a failed payment':'No payment received',...lines,
         'Check for a later payment or new order before following up.']:
         [headline,order.orderNumber,...lines];

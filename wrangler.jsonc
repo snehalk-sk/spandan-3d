@@ -2,6 +2,7 @@
   "name":"spandan-3d",
   "main":"cloudflare/entry.mjs",
   "compatibility_date":"2026-01-01",
+  "triggers":{"crons":["*/5 * * * *"]},
   "workers_dev":true,
   "d1_databases":[{"binding":"DB"}],
   "assets":{
@@ -12,3 +13,4 @@
   },
   "build":{"command":"node cloudflare/build.mjs"}
 }
+

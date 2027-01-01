@@ -241,3 +241,20 @@ test('track requires matching phone and returns only status, shipping is free',a
  assert.deepEqual(await (await call('track',data)).json(),{paymentStatus:'Pending',orderStatus:'Pending'});
  assert.equal((await call('orders',{...order,total:598})).status,409);
 });
+test('mobile exit fallback verifies unpaid checkout once and preserves pending status',async()=>{
+ const old=global.fetch,alerts=[];
+ try{
+  for(const id of ['left','payment','early','done']){
+   raw.prepare('INSERT INTO orders VALUES(?,?,?,?)').run(id,JSON.stringify({items:[],orderNumber:id,total:499,orderStatus:'Pending',paymentStatus:'Pending',remindAt:Date.now()+(id==='early'?900000:-10000)}),id,id==='done'?'paid':null);
+  }
+  global.fetch=async(url,opt)=>{
+   if(url.includes('telegram.org')){alerts.push(JSON.parse(opt.body).text);return Response.json({ok:true})}
+   const items=url.includes('/payment/')?[{order_id:'payment',status:'authorized'}]:[];
+   return Response.json({items,count:items.length});
+  };
+  const config={...env,TELEGRAM_CHAT_ID:'1234',TELEGRAM_BOT_TOKEN:'123:dummy'};
+  await worker.scheduled({},config);await worker.scheduled({},config);
+  assert.equal(alerts.length,1);assert.match(alerts[0],/Payment pending.*\nleft/);
+  assert.equal(JSON.parse(raw.prepare("SELECT doc FROM orders WHERE id='left'").get().doc).orderStatus,'Pending');
+ }finally{global.fetch=old}
+});

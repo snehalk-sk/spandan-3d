@@ -120,7 +120,7 @@ async function payment(req,db,env,action,ctx){
         const changed=await db.prepare(`UPDATE orders SET doc=json_set(doc,'$.orderStatus','Cancelled','$.paymentStatus',?)
             WHERE id=? AND paid IS NULL AND json_extract(doc,'$.orderStatus')='Pending'
             AND json_extract(doc,'$.paymentStatus')='Pending'`).bind(items.length?'Failed':'Pending',id).run();
-        if(changed.meta.changes===1){
+        if(changed.meta.changes===1 && !order.reminded){
             const task=notify(env,order,items.length?'failed':'unpaid').catch(()=>console.error('Checkout alert failed'));
             if(ctx)ctx.waitUntil(task);else await task;
         }
@@ -130,7 +130,7 @@ async function payment(req,db,env,action,ctx){
         check(!row.paid&&!row.razor,'Payment already started',409);
         const remote=await call('orders',{amount,currency:'INR',receipt:order.orderNumber});
         check(remote.id&&remote.amount===amount&&remote.currency==='INR');
-        const saved=await db.prepare('UPDATE orders SET razor=? WHERE id=? AND razor IS NULL').bind(remote.id,id).run();
+        const saved=await db.prepare("UPDATE orders SET razor=?,doc=json_set(doc,'$.remindAt',?) WHERE id=? AND razor IS NULL").bind(remote.id,Date.now()+900000,id).run();
         check(saved.meta.changes===1,'Payment already started',409);
         return json({success:true,order:{id:remote.id,amount,currency:'INR'}});
     }
@@ -322,7 +322,33 @@ async function route(req,env,ctx){
     }
     return json({message:'Not found'},404);
 }
-export default {async fetch(req,env,ctx){
+async function scheduled(event,env){
+    const {key,secret,issues}=razorpayConfig(env);
+    if(issues.length)return;
+    const due=Date.now(),db=env.DB;
+    const pending=`paid IS NULL AND razor IS NOT NULL AND json_extract(doc,'$.paymentStatus')='Pending'
+        AND json_extract(doc,'$.orderStatus')='Pending' AND json_extract(doc,'$.reminded') IS NULL
+        AND json_extract(doc,'$.remindAt') BETWEEN ? AND ?`;
+    const {results}=await db.prepare('SELECT id,razor,doc FROM orders WHERE '+pending+' ORDER BY rowid LIMIT 5')
+        .bind(due-86400000,due).all();
+    for(const row of results){
+        try{
+            const response=await fetch('https://api.razorpay.com/v1/orders/'+encodeURIComponent(row.razor)+'/payments',{
+                headers:{Authorization:'Basic '+btoa(key+':'+secret)},redirect:'manual',signal:AbortSignal.timeout(7000)});
+            if(!response.ok)continue;
+            const {items,count}=await response.json();
+            if(!Array.isArray(items)||count!==items.length||
+                items.some(p=>p.order_id!==row.razor||p.status!=='failed'||p.captured))continue;
+            const claim=await db.prepare("UPDATE orders SET doc=json_set(doc,'$.reminded',1) WHERE id=? AND "+pending)
+                .bind(row.id,due-86400000,due).run();
+            if(!claim.meta.changes)continue;
+            if(!await notify(env,JSON.parse(row.doc),'pending')){
+                await db.prepare("UPDATE orders SET doc=json_remove(doc,'$.reminded') WHERE id=?").bind(row.id).run();
+            }
+        }catch{console.error('Pending checkout check failed')}
+    }
+}
+export default {scheduled,async fetch(req,env,ctx){
     try{return await route(req,env,ctx)}
     catch(err){
         if(!err.status)console.error('Store operation failed',err.name);

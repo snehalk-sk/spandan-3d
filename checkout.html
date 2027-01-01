@@ -1477,13 +1477,12 @@
 
             <label class="field span-2">
 
-              Email Address *
+              Email Address (optional)
 
               <input
                 name="email"
                 type="email"
                 autocomplete="email"
-                required
                 placeholder="you@example.com"
               >
 
@@ -1552,19 +1551,7 @@
             </label>
 
 
-            <label class="field">
-
-              Country *
-
-              <input
-                name="country"
-                type="text"
-                autocomplete="country-name"
-                value="India"
-                required
-              >
-
-            </label>
+            <input type="hidden" name="country" value="India">
 
 
           </div>
@@ -1822,7 +1809,7 @@
   <!-- EXISTING WEBSITE JS -->
 
   <script src="js/products.js"></script>
-  <script src="js/main.js?v=included-1"></script>
+  <script src="js/main.js?v=clean-2"></script>
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
   <script src="js/checkout-razorpay.js?v=included-1"></script>
 

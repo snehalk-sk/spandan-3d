@@ -775,7 +775,7 @@ function cardHTML(product) {
                                 <img
                                     src="${escapeHTML(image)}"
                                     alt="${escapeHTML(product.name)}"
-                                    loading="lazy"
+                                    loading="lazy" decoding="async"
                                 >
                             `
 
@@ -840,7 +840,7 @@ function cardHTML(product) {
                 </h3>
 
 
-                ${descriptionHTML}
+                
 
 
                 <!-- PRICE -->
@@ -877,22 +877,7 @@ function cardHTML(product) {
                     </a>
 
 
-                    <button
-                        class="add-to-cart-button"
-                        data-add="${escapeHTML(product.id)}"
-                        type="button"
-                        aria-label="Add ${escapeHTML(product.name)} to cart"
-                    >
-
-                        <span class="add-cart-icon">
-                            🛒
-                        </span>
-
-                        <span>
-                            Add to Cart
-                        </span>
-
-                    </button>
+                    <a class="quick-buy" href="${product.colors.length ? 'product.html?id='+encodeURIComponent(product.id)+'#productColor' : 'checkout.html?buy='+encodeURIComponent(product.id)+'&amp;qty=1'}">${product.colors.length?'Choose colour':'Buy Now'}</a>
 
 
                 </div>
@@ -1036,6 +1021,14 @@ function renderShop() {
         "All";
 
 
+    const categories=[...new Set(products.map(p=>String(p.category||"").trim()).filter(Boolean))];
+    if(!categories.includes(current))current="All";
+    const filters=$("#filterRow");
+    if(filters){
+        filters.style.setProperty("display",categories.length>1?"flex":"none","important");
+        filters.innerHTML=["All",...categories].map(c=>`<button type="button" class="filter-btn" data-filter="${escapeHTML(c)}">${escapeHTML(c)}</button>`).join("");
+        if(categories.length<2)current="All";
+    }
     let search =
         "";
 
@@ -1660,6 +1653,9 @@ function renderProductPage() {
     // MEDIA
     // =================================================
 
+    document.title=product.name+" | Spandan 3D";
+    document.querySelector('meta[name="description"]')?.setAttribute("content",
+        [product.name,product.material,product.dimensions,"Standard delivery included across India.",product.shortDescription].filter(Boolean).join(" · ").slice(0,160));
     const mediaItems = [];
     Object.values(product.colorImages).forEach(url => {
         if (url) mediaItems.push({type: "image", url});
@@ -1791,7 +1787,7 @@ function renderProductPage() {
                                     >
 
                                         <img
-                                            src="${escapeHTML(media.url)}"
+                                            loading="lazy" decoding="async" src="${escapeHTML(media.url)}"
                                             alt="${escapeHTML(product.name)}"
                                         >
 
@@ -2313,6 +2309,7 @@ function renderProductPage() {
 
 
                 <div style="color:#075e45;font-size:14px;font-weight:600;margin:5px 0 10px">Free Delivery</div>
+                <p style="line-height:1.6;margin:8px 0 16px">${product.dimensions?"Dimensions · "+escapeHTML(product.dimensions)+"<br>":""}${product.shippingInfo?escapeHTML(product.shippingInfo):"Ask us on WhatsApp for a delivery estimate for your PIN code."}</p>
                 ${stockHTML}
 
 
@@ -2394,7 +2391,7 @@ function renderProductPage() {
 
 
 
-                ${product.shippingInfo?'<p style="line-height:1.6">'+escapeHTML(product.shippingInfo)+'</p>':''}
+                
                 <a style="display:inline-block;color:#075e45;margin:12px 0;text-decoration:underline" href="https://wa.me/917218571462?text=${encodeURIComponent('Hi Spandan, I have a question about '+product.name+' '+location.origin+'/product.html?id='+product.id)}">Ask about this product on WhatsApp ↗</a>
                 ${customizationHTML}
 
@@ -2718,6 +2715,18 @@ function renderProductPage() {
 
 
     // =================================================
+    document.querySelector(".mobile-purchase")?.remove();
+    const add=holder.querySelector("[data-product-add]");
+    if(add && window.matchMedia?.("(max-width:700px)").matches){
+        const bar=document.createElement("div");
+        bar.className="mobile-purchase";
+        bar.innerHTML=`<strong>${money(product.price)}</strong><button type="button">Add to Cart</button>`;
+        bar.querySelector("button").onclick=()=>add.click();
+        document.body.append(bar);
+        if(window.IntersectionObserver){
+            new IntersectionObserver(([entry])=>{bar.style.display=entry.isIntersecting?"none":""}).observe(add);
+        }
+    }
     // BUY NOW
     // =================================================
 

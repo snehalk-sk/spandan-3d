@@ -2489,7 +2489,7 @@ async function collectColorPhotos() {
         let image = row.dataset.image || "";
         if (file) {
             const data = new FormData();
-            data.append("mainImage", file);
+            data.append("mainImage", await optimizePhoto(file));
             const response = await fetch(`${API_URL}/api/products/upload`, {method: "POST", body: data});
             const result = await response.json();
             if (!response.ok || !result.mainImage) throw new Error(result.message || "Could not upload colour photo");
@@ -3309,38 +3309,10 @@ async function uploadProductMedia() {
     }
 
 
-    const mediaData =
-        new FormData();
-
-
-    if (hasMain) {
-
-        mediaData.append(
-            "mainImage",
-            pendingProductMedia
-                .mainImageFile
-        );
-
-    }
-
-
-    if (hasGallery) {
-
-        pendingProductMedia
-            .galleryFiles
-            .forEach(
-                file => {
-
-                    mediaData.append(
-                        "galleryImages",
-                        file
-                    );
-
-                }
-            );
-
-    }
-
+    const mediaData = new FormData();
+    if(hasMain)mediaData.append("mainImage",await optimizePhoto(pendingProductMedia.mainImageFile));
+    if(hasGallery)for(const file of pendingProductMedia.galleryFiles)
+        mediaData.append("galleryImages",await optimizePhoto(file));
 
     if (hasVideo) {
 
@@ -5950,3 +5922,20 @@ if (API_URL === "" && /^SP-[a-f0-9-]{18}$/i.test(requestedOrder || '')) {
     loadPageData(document.querySelector('.active-page')?.id.replace(/Page$/, '') || 'dashboard');
 }
 loadSettings();
+
+async function optimizePhoto(file){
+    if(file.type!=="image/jpeg" || file.size<300000)return file;
+    let bitmap;
+    try{
+        bitmap=await createImageBitmap(file);
+        const scale=Math.min(1,1920/Math.max(bitmap.width,bitmap.height));
+        const canvas=document.createElement("canvas");
+        canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+        canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+        canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);
+        const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/webp",0.88));
+        if(blob?.type==="image/webp" && blob.size>0 && blob.size<file.size)
+            return new File([blob],file.name.replace(/[.][^.]+$/,"")+".webp",{type:blob.type});
+    }catch{}finally{bitmap?.close();}
+    return file;
+}

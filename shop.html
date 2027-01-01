@@ -10,11 +10,11 @@
     content="width=device-width, initial-scale=1"
   >
 
-  <title>Shop | Spandan 3D</title>
+  <title>Shop 3D Printed Idols &amp; Figurines | Spandan 3D</title>
 
   <meta
     name="description"
-    content="Shop 3D printed idols and figurines from Spandan 3D."
+    content="Explore hand-finished 3D printed idols and figurines from Spandan 3D. Standard delivery included across India."
   >
 
   <link
@@ -1401,7 +1401,22 @@
 <meta name="theme-color" content="#075E45">
 <link rel="stylesheet" href="css/devotion-20260917.css">
 <link rel="stylesheet" href="css/studio-collection-20260917.css?v=20260917-readable-cards">
-</head>
+<style>
+.topbar-track,.devotion-scene,.product-card{animation:none!important}
+.product-card .product-image-area img{object-fit:contain}
+.product-card .product-card-actions{display:grid!important;grid-template-columns:1fr 1fr!important;gap:8px!important;margin-top:auto}
+.product-card-actions>a{min-width:0;min-height:44px;padding:8px!important;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center}
+.product-card-actions .quick-buy{background:#07543f;color:white;border-radius:12px;font-weight:600}
+.mobile-purchase{display:none}
+@media(max-width:700px){
+.product-card .product-card-actions{grid-template-columns:1fr!important}
+.product-card .product-card-title{line-height:1.25!important;overflow-wrap:anywhere}
+body:has(.mobile-purchase){padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+.mobile-purchase{position:fixed;bottom:0;left:0;right:0;z-index:90;display:flex;align-items:center;justify-content:space-between;padding:10px 5% calc(10px + env(safe-area-inset-bottom));background:#fffaf1;box-shadow:0 -2px 16px #16332318;color:#103e31}
+.mobile-purchase button{background:#07543f;color:white;border:0;border-radius:24px;min-height:46px;padding:10px 24px;font:inherit;font-weight:600}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style></head>
 
 
 <body class="studio-site studio-shop">
@@ -1682,7 +1697,7 @@
   <!-- EXISTING JS -->
 
   <script src="js/products.js"></script>
-  <script src="js/main.js?v=included-1"></script>
+  <script src="js/main.js?v=clean-2"></script>
 
 
   <!-- MOBILE MENU -->
